@@ -2,6 +2,7 @@ name: Windows backup agent
 on:
   workflow_call:
   push:
+    branches: ['**']
     paths:
       - 'agent/windows/**'
       - 'tests/windows-static.test.ts'
@@ -13,6 +14,8 @@ on:
       - '.github/workflows/windows-agent.yml'
 permissions:
   contents: read
+env:
+  FORTRESS_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.1.0-dev' }}
 jobs:
   build:
     runs-on: windows-2022
@@ -30,8 +33,6 @@ jobs:
         run: go vet ./...
       - name: Build executable
         shell: powershell
-        env:
-          FORTRESS_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.1.0-dev' }}
         run: ./agent/windows/build.ps1 -Version $env:FORTRESS_VERSION
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.event_name == 'push'
@@ -181,3 +182,65 @@ jobs:
           if (!(Test-Path -LiteralPath $env:FORTRESS_TEST_RESTIC)) { $env:FORTRESS_TEST_RESTIC = (Get-Command restic -ErrorAction Stop).Source }
           go test -v -run "TestResticManagedSFTPArgv|TestManagedRecoveryRoundTrip" ./...
           if ($LASTEXITCODE -ne 0) { throw 'Managed SSH transport argument verification failed' }
+
+  package-windows:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: fortress-agent-windows-amd64
+          path: agent-artifact
+      - name: Assemble Windows x64 download
+        shell: pwsh
+        env:
+          RESTIC_VERSION: '0.19.1'
+          RESTIC_ZIP_SHA256: da948ad707ed690426473aaba2046cd61f8f90f6f0e7dab6be0d5796531de67d
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'restic-windows.zip'
+          Invoke-WebRequest -Uri "https://github.com/restic/restic/releases/download/v$env:RESTIC_VERSION/restic_$($env:RESTIC_VERSION)_windows_amd64.zip" -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ine $env:RESTIC_ZIP_SHA256) {
+            throw 'Restic download checksum mismatch'
+          }
+          $upstream = Join-Path $env:RUNNER_TEMP 'restic-upstream'
+          Expand-Archive -LiteralPath $archive -DestinationPath $upstream
+          $restic = Join-Path $upstream "restic_$($env:RESTIC_VERSION)_windows_amd64.exe"
+          $rcloneZip = Join-Path $env:RUNNER_TEMP 'rclone-windows.zip'
+          Invoke-WebRequest -Uri 'https://downloads.rclone.org/v1.75.2/rclone-v1.75.2-windows-amd64.zip' -OutFile $rcloneZip
+          if ((Get-FileHash $rcloneZip -Algorithm SHA256).Hash -ine '8a9db2bad1dc79a65b3348fd857069598e2aab7cf4d118b77b1df23055aff818') { throw 'Rclone download checksum mismatch' }
+          $rcloneRoot = Join-Path $env:RUNNER_TEMP 'rclone-upstream'
+          Expand-Archive -LiteralPath $rcloneZip -DestinationPath $rcloneRoot
+          $rclone = Join-Path $rcloneRoot 'rclone-v1.75.2-windows-amd64/rclone.exe'
+          & ./agent/windows/package.ps1 -AgentDirectory ./agent-artifact -ResticPath $restic -RclonePath $rclone -Version $env:FORTRESS_VERSION -OutputDirectory ./downloads
+          if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed' }
+      - name: Scan release files and report publisher signatures
+        shell: powershell
+        timeout-minutes: 10
+        run: |
+          $requireSigned = $env:FORTRESS_VERSION -notmatch '-'
+          ./agent/windows/check-release.ps1 -Directory ./downloads -ReportPath ./downloads/Windows-trust-report.json -RequireSigned:$requireSigned
+      - name: Verify published installer lifecycle
+        shell: powershell
+        timeout-minutes: 5
+        run: |
+          $requireSigned = $env:FORTRESS_VERSION -notmatch '-'
+          ./agent/windows/test-installer.ps1 -InstallerPath "downloads/FortressBackup-Setup-$env:FORTRESS_VERSION.exe" -RequireSigned:$requireSigned
+      - name: Upload Windows installer
+        if: github.ref_type == 'branch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fortress-installer-windows-x64
+          path: |
+            downloads/FortressBackup-Setup-${{ env.FORTRESS_VERSION }}.exe
+            downloads/Windows-trust-report.json
+          if-no-files-found: error
+      - name: Upload Windows release downloads
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-downloads
+          path: downloads/*
+          if-no-files-found: error

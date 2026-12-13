@@ -119,9 +119,12 @@ test('release publication waits for validation and verifies bundled executables'
   const release = Bun.YAML.parse(readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8')) as any;
   expect(windowsWorkflow.on).toHaveProperty('workflow_call');
   expect(release.jobs.windows.uses).toBe('./.github/workflows/windows-agent.yml');
-  expect(release.jobs['package-windows'].needs).toBe('windows');
-  expect(release.jobs.publish.needs).toEqual(['controller', 'package-windows']);
-  const packaging = step(release.jobs['package-windows'], 'Assemble Windows x64 download');
+  const bundle = windowsWorkflow.jobs['package-windows'];
+  expect(bundle.needs).toBe('build');
+  expect(bundle.if).toBe("github.event_name == 'push'");
+  expect(windowsWorkflow.env.FORTRESS_VERSION).toContain("github.ref_name || 'v0.1.0-dev'");
+  expect(release.jobs.publish.needs).toEqual(['controller', 'windows']);
+  const packaging = step(bundle, 'Assemble Windows x64 download');
   const packageScript = readFileSync(new URL('../agent/windows/package.ps1', import.meta.url), 'utf8');
   expect(packaging.env.RESTIC_ZIP_SHA256).toMatch(/^[a-f0-9]{64}$/);
   expect(packaging.run.indexOf('Restic download checksum mismatch')).toBeLessThan(packaging.run.indexOf('Expand-Archive'));
@@ -133,12 +136,23 @@ test('release publication waits for validation and verifies bundled executables'
   expect(packageScript).toContain('installer.iss');
   expect(packageScript).toContain('fortress.ico');
   expect(packageScript).toContain('LUCIDE-LICENSE.txt');
-  expect(step(release.jobs['package-windows'], 'Verify published installer lifecycle').run).toContain('test-installer.ps1');
+  const lifecycle = step(bundle, 'Verify published installer lifecycle');
+  expect(lifecycle.run).toContain('test-installer.ps1');
+  expect(lifecycle.run).toContain('FortressBackup-Setup-$env:FORTRESS_VERSION.exe');
   expect(step(windowsWorkflow.jobs.verify, 'Verify single-file application installer lifecycle').shell).toBe('powershell');
-  const scan = step(release.jobs['package-windows'], 'Scan release files and report publisher signatures');
-  expect(scan.run).toContain("$env:GITHUB_REF_NAME -notmatch '-'");
+  const scan = step(bundle, 'Scan release files and report publisher signatures');
+  expect(scan.run).toContain("$env:FORTRESS_VERSION -notmatch '-'");
   expect(scan.run).toContain('-RequireSigned:$requireSigned');
-  expect(release.jobs['package-windows'].steps.indexOf(scan)).toBeLessThan(release.jobs['package-windows'].steps.findIndex((candidate: any) => candidate.uses?.startsWith('actions/upload-artifact@')));
+  expect(bundle.steps.indexOf(scan)).toBeLessThan(bundle.steps.indexOf(lifecycle));
+  const installer = step(bundle, 'Upload Windows installer');
+  expect(installer.if).toBe("github.ref_type == 'branch'");
+  expect(installer.with.path).toContain('downloads/FortressBackup-Setup-${{ env.FORTRESS_VERSION }}.exe');
+  const assets = step(bundle, 'Upload Windows release downloads');
+  expect(assets.if).toBe("github.ref_type == 'tag'");
+  expect(assets.with.name).toBe('windows-downloads');
+  for (const upload of [installer, assets]) {
+    expect(bundle.steps.indexOf(lifecycle)).toBeLessThan(bundle.steps.indexOf(upload));
+  }
   expect(step(windowsWorkflow.jobs.verify, 'Verify setup with Windows PowerShell 5.1').shell).toBe('powershell');
   expect(step(release.jobs.controller, 'Require a version tag on main').run).toContain('git merge-base --is-ancestor HEAD origin/main');
 });
