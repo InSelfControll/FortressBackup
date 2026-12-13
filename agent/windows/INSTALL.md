@@ -6,6 +6,11 @@ then double-click it and approve the administrator prompt. The single installer
 includes Fortress Backup, its agent, and Restic. No ZIP extraction, Go, or
 separate Restic download is needed.
 
+For a development build, open the **Windows backup agent** run in GitHub Actions.
+Download **fortress-installer-windows-x64** from Artifacts, extract the ZIP, and
+run **FortressBackup-Setup-v0.1.0-dev.exe**. The separate **fortress-agent-windows-amd64**
+artifact contains only the application and agent binaries with their checksums.
+
 The installer adds the app to `C:\Program Files\FortressBackup`, the Start menu,
 and Windows **Installed apps**. You can open configuration after Finish or skip
 it and configure later. Installing the app does not enroll a client or start an
