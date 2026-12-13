@@ -1,0 +1,187 @@
+<!doctype html><html lang=en><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Fortress Backup • Windows design preview</title>
+<style>
+*{box-sizing:border-box}body{background:#d9e0ec;color:#1e293b;font:14px/1.45 "Segoe UI",Cantarell,Arial,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center}
+#window{width:min(1120px,100vw);height:clamp(650px,100vh,830px);display:grid;grid-template-rows:36px 1fr;box-shadow:0 12px 56px #101a321c}
+header,.row,button,.nav,.brand,.inline,footer,.list label,.path{display:flex;align-items:center;gap:9px}
+header,.row,footer{justify-content:space-between}header{background:#e9edf4;color:#475569;padding:0 16px;font-size:13px}
+article{display:grid;grid-template-columns:224px 1fr;min-height:0;background:#f3f5fa}aside{color:white;background:#101a32;display:flex;flex-direction:column;gap:6px;padding:24px 16px 16px}
+.brand{font-size:18px;font-weight:700;margin-bottom:26px}.brand svg{width:34px;height:34px}
+button,select,input{font:inherit;accent-color:#4f46e5}button,select{background:#fff;padding:8px 14px;min-height:38px;border:1px solid #cbd5e1;color:#334155;cursor:pointer;justify-content:center}
+button:hover{background:#eef2ff}button:disabled{cursor:default;background:#e9edf4;color:#687589;border-color:#e9edf4}
+.nav svg,button svg,.path svg{width:17px;height:17px;flex:none}aside :is(button,.nav){width:100%;justify-content:start;min-height:44px;color:#fff;background:none;border:none;gap:12px}aside :is(button,.nav):hover{background:#344366}
+.primary,button.active{background:#4f46e5;color:white;border-color:#4f46e5}.primary:hover,button.active:hover{background:#4338ca}
+.device{margin-top:auto;padding:12px;background:#1e2c49}.state{color:#86efac;margin-top:8px}.hint{color:#b8c5de;margin:10px 4px}
+main{padding:24px 28px;display:flex;flex-direction:column;min-width:0;min-height:0}h1,h2,p{margin:0}h1{font-size:30px;letter-spacing:-.5px;line-height:1.3}h2{font-size:17px}p{margin-top:6px;color:#526481}
+#title{align-items:start;margin-bottom:20px}#backup{margin-top:4px}
+section,.card,footer{background:white;padding:16px 20px;margin-bottom:16px}
+.destination{background:#e9edff}.destination h2{color:#3730a3}
+.link{padding:0;border:none;min-height:0;color:#4338ca;background:none;text-decoration:underline}.link:hover{background:none;color:#111827}
+.row+.row{margin-top:10px}.path{height:36px;padding:0 12px;gap:11px;color:#1e293b}.path svg,#add svg,#undo svg{color:#6a5acd}
+#paths{background:#f5f7fc;margin:12px 0 0;min-height:144px;max-height:162px;overflow:auto}.path{width:100%;justify-content:flex-start;border:0;background:none;min-height:36px}.path:hover{background:#e9edff}.path.active{background:#dce4ff;color:#1e293b}
+#undo{margin-top:10px}footer{padding:16px;margin:0;min-height:78px}footer button,#backup{flex-shrink:0}
+#settings,#snapshots{display:flex;flex:1;flex-direction:column;min-height:0}.scroll{flex:1;overflow:auto;min-height:0}
+#snapshots .scroll{display:flex;flex-direction:column}.card{padding:12px 16px;margin-bottom:12px}
+select{flex:1;min-width:0;padding:5px 8px;min-height:34px}.browser{flex:1;min-height:205px;padding:16px;display:flex;flex-direction:column}
+.list{overflow:auto;flex:1;margin-top:12px}.columns,.list label{display:grid;grid-template-columns:1fr 90px 100px;gap:0;font-size:14px;padding:4px 10px}
+.columns{color:#526481;position:sticky;top:0;background:white;box-shadow:0 1px #dce3ef;margin-bottom:3px}.columns span:last-child,.list label span:last-child{text-align:right}
+.list label{cursor:default}.list label:hover{background:#f3f5fa}.list label.selected{background:#e9edff}.list input{margin:0 9px 0 0;vertical-align:middle}
+#picked,#details{color:#4338ca}#clear{padding:3px 10px;min-height:28px}.actions{margin:8px 0 12px}#activity{background:white;padding:12px 16px;margin:0}#message{margin-top:5px}
+#meter{height:10px;background:#e9edf4;margin:10px 0}#fill{height:100%;background:#14834f}#cancel{margin-top:10px}
+dialog{max-width:min(92vw,470px);border:none;padding:24px;color:#1e293b;box-shadow:0 15px 40px #101a3240}dialog::backdrop{background:#0f172a55}dialog p{white-space:pre-line;color:#334155}dialog .inline{justify-content:flex-end;margin-top:22px}
+[hidden]{display:none!important}button:focus-visible,select:focus-visible,input:focus-visible,.list label:focus-visible{outline:3px solid #0891b2;outline-offset:1px}
+@media(max-width:780px){#window{height:auto;min-height:100vh}article{display:block}aside{display:grid;grid-template-columns:1fr 1fr;padding:12px}.brand{grid-column:1/-1;margin:0 0 6px}.device,.hint,#close{display:none}main{padding:16px;min-height:calc(100vh - 152px)}header{font-size:12px}h1{font-size:23px}.row,.inline,footer{flex-wrap:wrap}section,footer{padding:14px}.list label,.columns{grid-template-columns:1fr 52px 72px;font-size:12px}select{width:100%;flex:auto}.browser{min-height:320px}button{padding:7px 10px}#backup{margin:0}.path{font-size:13px}.scroll{min-height:auto;overflow:visible}#activity{margin-top:8px}}
+
+.tab{position:absolute;clip-path:inset(50%);width:1px;height:1px;margin:0}
+.nav{padding:8px 14px;cursor:pointer;user-select:none}
+#settingsTab:checked~article #navSettings,#snapshotsTab:checked~article #navSnapshots{background:#4f46e5}
+#settingsTab:focus-visible~article #navSettings,#snapshotsTab:focus-visible~article #navSnapshots{outline:3px solid #a5b4fc;outline-offset:1px}
+#settingsTab:checked~article :is(#snapshots,#snapshotsTitle),#snapshotsTab:checked~article :is(#settings,#settingsTitle){display:none}
+#window:not(.live) button:not(.path){opacity:.65;cursor:default}
+#window:not(.live) #snapshots{counter-reset:chosen}
+#window:not(.live) #files input:checked{counter-increment:chosen}
+#window:not(.live) #picked::before{content:counter(chosen) " selected"}
+</style>
+<div id=window>
+<header><span>Fortress Backup</span><span>Windows preview &nbsp; / &nbsp; Sample data only</span></header>
+<input type="radio" class="tab" id="settingsTab" name="screen" aria-controls="settings" checked>
+<input type="radio" class="tab" id="snapshotsTab" name="screen" aria-controls="snapshots">
+<article><aside><div class=brand><svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64">
+  <title>Fortress Backup</title>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#6366f1"/>
+  <g transform="translate(12 11) scale(1.6666667)" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
+    <path d="m9 12 2 2 4-4"/>
+  </g>
+</svg>
+ Fortress Backup</div>
+<label class=nav id=navSettings for=settingsTab><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"></path><circle cx="12" cy="12" r="3"></circle></svg>Device settings</label>
+<label class=nav id=navSnapshots for=snapshotsTab><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-history" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l4 2"></path></svg>Snapshots</label>
+<div class=device><strong>STUDIO-PC</strong><div class=state>Connected</div></div>
+<div class=hint>Closing this window keeps scheduled backups running.</div>
+<button disabled data-preview id=close><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>Close app</button></aside>
+<main>
+<div class=row id=title><div id=settingsTitle><h1>Device settings</h1><p>Manage the destination and folders for this device.</p></div><div id=snapshotsTitle><h1>Snapshots</h1><p>Restore files to a new folder without replacing the originals.</p></div><button disabled data-preview class=primary id=backup><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-upload" aria-hidden="true"><path d="M12 3v12"></path><path d="m17 8-5-5-5 5"></path><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path></svg>Backup now</button></div>
+<div id=settings><div class=scroll>
+<section class=destination><div class=row><h2>Backup destination</h2><button disabled data-preview id=edit class=link>Edit connection</button></div>
+<div class=row><span>Office storage / Workstation backups</span><button disabled data-preview id=refresh>Refresh connection</button></div></section>
+<section><div class=row><h2 id=count>Backup folders (3)</h2><div class=inline><button disabled data-preview id=add><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>Add folder</button><button disabled id=remove>Remove</button></div></div>
+<p id=folderNote>Removing a folder from this list leaves its files on this device.</p><div id=paths><button disabled data-preview class="path"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-folder" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path></svg>C:\Users\Alex\Documents</button><button disabled data-preview class="path"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-folder" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path></svg>C:\Users\Alex\Pictures</button><button disabled data-preview class="path"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-folder" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path></svg>D:\Projects</button></div>
+<button disabled data-preview hidden id=undo><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-undo2 lucide-undo-2" aria-hidden="true"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"></path></svg>Undo folder changes</button></section></div>
+<footer><span id=status role=status>Switch screens using the sidebar. Open the file in a browser to try all actions.</span><button disabled data-preview id=save class=primary>Save and connect</button></footer></div>
+<div id=snapshots><div class=scroll><div class=card>
+<div class=row><h2>Saved version</h2><label><input id=other disabled data-preview type=checkbox checked> Include other devices</label></div>
+<div class=row><select disabled data-preview aria-label="Saved version" id=version><option>Saturday, December 12, 2026 9:10 AM   |   STUDIO-PC   |   73b950ef</option><option>Friday, December 11, 2026 6:30 PM   |   LAPTOP   |   4dd63912</option></select><button disabled data-preview id=reload>Refresh snapshots</button></div></div>
+<div class="card browser"><div class=row><strong id=dir>Folder: /Documents</strong><div class=inline><button disabled data-preview id=up>Up one folder</button><button disabled data-preview id=openFolder disabled>Open folder</button></div></div><div class=list id=files><div class="columns"><span>Name</span><span>Type</span><span>Size</span></div><label tabindex="0"><span><input type="checkbox"> Contracts</span><span>Folder</span><span></span></label><label tabindex="0"><span><input type="checkbox" checked=""> Invoices</span><span>Folder</span><span></span></label><label tabindex="0"><span><input type="checkbox"> Research</span><span>Folder</span><span></span></label><label tabindex="0"><span><input type="checkbox" checked=""> Annual report.pdf</span><span>File</span><span>2.4 MiB</span></label><label tabindex="0"><span><input type="checkbox"> Project brief.docx</span><span>File</span><span>90 KiB</span></label><label tabindex="0"><span><input type="checkbox"> Schedule.xlsx</span><span>File</span><span>182 KiB</span></label></div></div>
+<div class=row><span id=picked aria-live=polite></span><button disabled data-preview id=clear>Clear selection</button></div>
+<div class="inline actions"><button disabled data-preview id=restore class=primary>Restore selected</button><button disabled data-preview id=entire>Restore entire backup</button></div></div>
+<div id=activity role=status><h2 id=job>Browse files</h2><div id=message>Open this HTML file in a browser to try the simulated backup and restore actions.</div><div hidden id=progress><div id=meter><div id=fill></div></div><div id=details></div><button disabled data-preview id=cancel>Cancel operation</button></div></div>
+</div></main></article></div>
+<dialog id=modal><h2 id=question></h2><p id=answer></p><div class=inline><button disabled data-preview id=no autofocus>Cancel</button><button disabled data-preview id=yes class=primary>OK</button></div></dialog>
+<script>
+document.querySelectorAll('[data-preview]').forEach(el=>el.disabled=false)
+const $=id=>document.getElementById(id), on=(id,fn)=>$(id).onclick=fn
+const start=['C:\\Users\\Alex\\Documents','C:\\Users\\Alex\\Pictures','D:\\Projects'],samples=[...start,'D:\\Design','D:\\Archives']
+let saved=[...start],paths=[...saved],current=-1,working=false,timer
+function dialog(q,a,label,fn){
+ $('question').textContent=q;$('answer').textContent=a;$('yes').textContent=label;$('no').hidden=!fn
+ on('yes',()=>{$('modal').close();if(fn)fn()});on('no',()=>$('modal').close());$('modal').showModal()
+}
+on('close',()=>dialog('Close preview?','This resets all sample changes.','Reset',()=>location.reload()))
+on('edit',()=>dialog('Sample connection','Controller   https://office.example.invalid\nClient ID   STUDIO-PC\nEnrollment token   ••••••••••••\n\nConnection editing is available in the Windows app.','Close'))
+on('refresh',()=>$('status').textContent='Connected to Office storage. Sample data only.')
+function folders(msg){
+ const dirty=String(paths)!==String(saved)
+ $('paths').innerHTML=paths.map((s,i)=>'<button class=path><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-folder" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path></svg>'+s+'</button>').join('')
+ $('paths').hidden=!paths.length;$('folderNote').textContent=paths.length?'Removing a folder from this list leaves its files on this device.':'No folders selected. Click Add folder to choose your first folder.'
+ $('count').textContent='Backup folders'+(paths.length?' ('+paths.length+')':'')
+ const items=document.querySelectorAll('.path')
+ items.forEach((el,i)=>el.onclick=()=>{current=i;items.forEach(t=>t.classList.toggle('active',t===el));$('remove').disabled=false})
+ $('undo').hidden=!dirty;$('remove').disabled=true;$('add').disabled=paths.length===samples.length
+ $('backup').disabled=working||dirty;$('save').disabled=!paths.length
+ if(msg)$('status').textContent=msg
+}
+function changed(){folders(paths.length?'Save your folder changes before starting a backup.':'Choose a folder before saving.')}
+on('add',()=>{const path=samples.find(s=>!paths.includes(s));dialog('Add a sample folder?',path,'Add folder',()=>{paths.push(path);changed()})})
+on('remove',()=>{paths.splice(current,1);changed()})
+on('undo',()=>{paths=[...saved];folders('Your saved folder list is restored.')})
+on('save',()=>{saved=[...paths];folders('Settings saved. Use Backup now to create a snapshot.')})
+const tree={'/':[['Documents'],['Pictures'],['Projects']],'/Documents':[['Contracts'],['Invoices'],['Research'],['Annual report.pdf','2.4 MiB'],['Project brief.docx','90 KiB'],['Schedule.xlsx','182 KiB']]}
+const selected=new Set(['/Documents/Invoices','/Documents/Annual report.pdf'])
+let dir='/Documents',target=''
+function state(title,body){$('job').textContent=title;$('message').textContent=body}
+function count(){
+ $('picked').textContent=selected.size+' selected';$('restore').disabled=working||!selected.size;$('clear').hidden=!selected.size
+}
+function browse(path){
+ dir=path;target='';$('dir').textContent='Folder: '+path;$('up').disabled=path==='/';$('openFolder').disabled=true
+ const rows=tree[path]||[[path.split('/').pop()+' archive.zip','18.2 MiB']]
+ $('files').innerHTML='<div class=columns><span>Name</span><span>Type</span><span>Size</span></div>'+rows.map(([name,size])=>'<label tabindex=0><span><input type=checkbox> '+name+'</span><span>'+(size?'File':'Folder')+'</span><span>'+(size||'')+'</span></label>').join('')
+ document.querySelectorAll('.list label').forEach((el,i)=>{
+   const id=(dir==='/'?'':dir)+'/'+rows[i][0],box=el.querySelector('input')
+   box.checked=selected.has(id);box.onchange=()=>{if(box.checked)selected.add(id);else selected.delete(id);count()}
+   el.onclick=e=>{if(e.target!==box)e.preventDefault();document.querySelectorAll('.list label').forEach(r=>r.classList.toggle('selected',r===el));target=rows[i][1]?'':id;$('openFolder').disabled=!target}
+   el.onkeydown=e=>{if(e.key==='Enter'&&!rows[i][1]){e.preventDefault();browse(id)}if(e.key==='Backspace'){e.preventDefault();$('up').click()}}
+ })
+ count();state('Browse files','Enter opens a folder. Backspace goes up. Checking a folder includes its contents.')
+}
+on('openFolder',()=>browse(target));on('up',()=>browse(dir.slice(0,dir.lastIndexOf('/'))||'/'))
+function reset(){selected.clear();browse('/')}
+$('version').onchange=reset;on('reload',reset);$('other').onchange=()=>{$('version').options[1].hidden=!$('other').checked;$('version').selectedIndex=0;reset()}
+on('clear',()=>{selected.clear();browse(dir)})
+const restored=()=>state('Restore finished','Sample restore only. No files were written to this device.')
+on('restore',restored)
+on('entire',()=>dialog('Restore entire backup?','Restore all files from '+$('version').selectedOptions[0].text+'?\n\nThis includes unchecked items. Original files stay in place.','Restore all',restored))
+function busy(value){
+ working=value;$('progress').hidden=!value;$('snapshots').querySelector('.scroll').inert=value
+ $('settings').querySelector('.scroll').inert=value;$('save').disabled=value||!paths.length;$('backup').disabled=value;count()
+}
+function finish(canceled){clearInterval(timer);busy(false);state(canceled?'Operation canceled':'Backup saved',canceled?'Original files are preserved.':'Sample backup complete. No data was transferred.')}
+on('backup',()=>{
+ $('snapshotsTab').checked=true;busy(true);state('Backup in progress','Keep this device on until the backup finishes.')
+ let pct=0
+ function tick(){pct+=2;$('fill').style.width=pct+'%';$('details').textContent=pct+'%   |   '+(pct*0.12).toFixed(1)+' GiB of 12 GiB   |   '+(pct*41).toLocaleString()+' files   |   About '+Math.ceil((100-pct)*.12)+' sec left';if(pct>=100)finish(false)}
+ tick();timer=setInterval(tick,240)
+})
+on('cancel',()=>finish(true));folders();browse(dir);$('window').classList.add('live');$('status').textContent='Connected. Backup now uses the folders shown above.'
+</script><!-- ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2023 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2025.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The MIT License (MIT) (for portions derived from Feather)
+
+Copyright (c) 2013-2023 Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ -->
+</html>
