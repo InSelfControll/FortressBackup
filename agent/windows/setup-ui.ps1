@@ -140,7 +140,9 @@ function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
     $sidebar.Controls.Add($brand,0,0)
     $shield=New-FortressControl $null PictureBox shield
     $shield.Dock='None';$shield.Size=New-Object Drawing.Size(34,34);$shield.SizeMode='Zoom'
-    $logo=$form.Icon.ToBitmap();$shield.Image=$logo;$shield.Margin=New-Object Windows.Forms.Padding(0,0,8,0)
+    # Use the Windows-decoded icon. .NET Framework can misread PNG frames in an ICO.
+    $logo=[Drawing.Icon]::FromHandle($form.Icon.Handle).ToBitmap()
+    $shield.Image=$logo;$shield.Margin=New-Object Windows.Forms.Padding(0,0,8,0)
     $shield.Add_Disposed({$logo.Dispose()}.GetNewClosure())
     $brand.Controls.Add($shield,0,0)
     $title=New-FortressControl $null Label brandTitle 'Fortress Backup'
