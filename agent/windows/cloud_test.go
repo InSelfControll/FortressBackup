@@ -88,3 +88,38 @@ func TestGoogleCloudOptionsUseProtectedCredentials(t *testing.T) {
 		t.Fatal("unsupported Google credentials accepted")
 	}
 }
+
+func TestManagedRecoveryRoundTripDriveToken(t *testing.T) {
+	if os.Getenv("FORTRESS_TEST_RESTIC") == "" {
+		t.Skip("Windows setup fixture provisions the registry key")
+	}
+	path := filepath.Join(t.TempDir(), "rclone.conf.dpapi")
+	blob, err := cryptCredential([]byte("old-token"), "rclone", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, blob, 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := Config{RcloneConfigFile: path}
+	finish, err := prepareCredentials(&c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(c.RcloneConfigFile, []byte("refreshed-token"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = finish(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(c.RcloneConfigFile); !os.IsNotExist(err) {
+		t.Fatal("temporary credential survived")
+	}
+	data, err := readCredential(path, "rclone")
+	if err != nil || string(data) != "refreshed-token" {
+		t.Fatal("refreshed token lost", err)
+	}
+	if _, err := readCredential(path, "azure"); err == nil {
+		t.Fatal("wrong credential purpose accepted")
+	}
+}

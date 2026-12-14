@@ -39,3 +39,24 @@ func TestBackupProgressStream(t *testing.T) {
 		t.Fatal("unbounded progress buffer")
 	}
 }
+
+func TestRestoreProgressAndSummary(t *testing.T) {
+	var log bytes.Buffer
+	var got []backupProgress
+	w := &progressOutput{writer: &log, restore: true, publish: func(p backupProgress) { got = append(got, p) }}
+	input := `{"message_type":"status","percent_done":0.5,"bytes_restored":4294967296,"total_bytes":8589934592}
+{"message_type":"summary","bytes_restored":8589934592,"total_bytes":8589934592}
+{"message_type":"summary","bytes_restored":0,"total_bytes":0}
+{"message_type":"status","bytes_restored":12,"total_bytes":11}
+{"message_type":"status","bytes_restored":42}
+{"message_type":"summary","total_bytes":9007199254740992}
+`
+	for _, b := range []byte(input) {
+		if _, err := w.Write([]byte{b}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if log.String() != input || len(got) != 3 || got[0].BytesDone != 1<<32 || got[0].TotalBytes != 1<<33 || got[1].BytesDone != 1<<33 || got[2].TotalBytes != 0 {
+		t.Fatalf("invalid restore measurements: %+v", got)
+	}
+}

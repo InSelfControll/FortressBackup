@@ -23,6 +23,7 @@ type progressOutput struct {
 	publish func(backupProgress)
 	line    []byte
 	discard bool
+	restore bool
 }
 
 func (w *progressOutput) Write(data []byte) (int, error) {
@@ -51,19 +52,30 @@ func (w *progressOutput) status() {
 		Type       string  `json:"message_type"`
 		Percent    float64 `json:"percent_done"`
 		Bytes      uint64  `json:"bytes_done"`
-		TotalBytes uint64  `json:"total_bytes"`
+		TotalBytes *uint64 `json:"total_bytes"`
+		Restored   uint64  `json:"bytes_restored"`
 		Files      uint64  `json:"files_done"`
 		TotalFiles uint64  `json:"total_files"`
 		Elapsed    uint64  `json:"seconds_elapsed"`
 		Remaining  uint64  `json:"seconds_remaining"`
 	}
-	if json.Unmarshal(w.line, &s) != nil || s.Type != "status" || s.Percent < 0 || s.Percent > 1 {
+	if json.Unmarshal(w.line, &s) != nil || (s.Type != "status" && !(w.restore && s.Type == "summary")) || s.Percent < 0 || s.Percent > 1 {
 		return
 	}
-	for _, v := range []uint64{s.Bytes, s.TotalBytes, s.Files, s.TotalFiles, s.Elapsed, s.Remaining} {
+	var total uint64
+	if s.TotalBytes != nil {
+		total = *s.TotalBytes
+	}
+	if w.restore {
+		if s.TotalBytes == nil || s.Restored > total {
+			return
+		}
+		s.Bytes = s.Restored
+	}
+	for _, v := range []uint64{s.Bytes, total, s.Files, s.TotalFiles, s.Elapsed, s.Remaining} {
 		if v > 1<<53-1 {
 			return
 		}
 	}
-	w.publish(backupProgress{s.Percent, s.Bytes, s.TotalBytes, s.Files, s.TotalFiles, s.Elapsed, s.Remaining})
+	w.publish(backupProgress{s.Percent, s.Bytes, total, s.Files, s.TotalFiles, s.Elapsed, s.Remaining})
 }

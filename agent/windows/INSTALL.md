@@ -41,7 +41,7 @@ reconnect and save before starting a backup. Closing the app before saving
 leaves your current backup configuration unchanged.
 
 Reopen Fortress Backup to edit folders later. It automatically validates the saved connection, updates an older background runtime with the installed release using the existing protected setup/rollback checks, and loads the
-masked enrollment token, and selected folders. Saving folder changes preserves
+selected folders. The saved token stays out of the text box. Saving folder changes preserves
 existing exclusions, host name, timeout, and VSS settings.
 
 The repository must already be initialized and reachable from the laptop. Use
@@ -55,6 +55,26 @@ Diagnostics are in `C:\ProgramData\FortressBackup\setup-check.log` and `agent.lo
 After saving, follow check-ins and operations in **Managed Clients**. A successful
 installation/configuration does not mean a backup has completed; test a backup
 and a complete restore before relying on it. Windows clients remain pre-production.
+
+## Protect saved credentials
+
+After upgrading, open Fortress Backup and let it reconnect successfully. This
+updates the SYSTEM task and replaces old plaintext credentials in ProgramData
+with encrypted `*.dpapi` files. If verification fails, the previous installation
+is restored. Retry after the current job finishes. Manual deployments must run
+the updated task installer and remove any unneeded plaintext setup copies.
+
+The enrollment token is bound to the controller and client ID. Machine DPAPI
+also protects the repository password, SSH key, Azure key and cloud credentials.
+The additional random key in `HKLM\SOFTWARE\FortressBackup` and the installed
+files are restricted to SYSTEM and local administrators. Keep the registry key
+when retaining configuration. A copied folder alone cannot unlock these files.
+
+External tools receive temporary files in a restricted Windows temp directory.
+The agent excludes them from backups and removes them on return. An abrupt
+shutdown can leave restricted temporary files. A local administrator or SYSTEM
+can still access credentials. If older copies were exposed, revoke the old
+enrollment, enroll again and rotate affected storage credentials.
 
 ## Backup progress
 
@@ -80,11 +100,21 @@ backup** asks for confirmation and includes unchecked items. A checked folder
 includes its contents; up to 100 selections are allowed per restore. Selections
 remain checked when you navigate between folders. **Clear selection** resets them.
 
+Snapshots show the full backup size when Restic saved it. Selecting individual
+files shows their combined size across folders. For folder selections or older
+snapshots without size information, the app waits for Restic to measure the
+restore. These are logical file sizes. Actual disk space used can differ.
+The progress bar shows bytes restored out of the measured total. Wait for
+**Restore finished** before using the files, even if all bytes have been copied.
+
 Restored files go into a new folder under
 `C:\ProgramData\FortressBackup\restores\<job-id>`; original files are preserved.
 Use **Open restored folder** after completion, then copy recovered files to their
 final location. This protected folder requires administrator access. A failed
-restore can leave partial files there; inspect agent.log before using them.
+restore can leave partial files there. The agent saves the last 64 KiB of the
+failed restore log in `C:\ProgramData\FortressBackup\last-restore-error.log`.
+Compare its job ID with the restore folder name. This diagnostic survives
+idle check-ins and is replaced on the next failed restore.
 
 The dashboard offers the same controls under **Managed Clients → Browse backups
 and restore**. The laptop must be online and configured. Requests remain queued

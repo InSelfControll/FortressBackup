@@ -66,6 +66,22 @@ func TestRecoveryValidation(t *testing.T) {
 	}
 }
 
+func TestLastRestoreFailureSurvivesCheckIn(t *testing.T) {
+	root := t.TempDir()
+	log := filepath.Join(root, "agent.log")
+	if err := os.WriteFile(log, []byte(strings.Repeat("x", 70000)+"restore failed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	saveRestoreFailure(root, "failed-job")
+	if err := os.WriteFile(log, []byte("check-in complete"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "last-restore-error.log"))
+	if err != nil || len(data) > 66000 || !strings.HasPrefix(string(data), "Restore job failed-job") || !strings.HasSuffix(string(data), "restore failed") {
+		t.Fatal("failed restore diagnostic missing or unbounded", err)
+	}
+}
+
 func TestManagedRecoveryRoundTrip(t *testing.T) {
 	restic := os.Getenv("FORTRESS_TEST_RESTIC")
 	if restic == "" {
@@ -81,8 +97,12 @@ func TestManagedRecoveryRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	pass := filepath.Join(root, "password")
-	if err := os.WriteFile(pass, []byte("ephemeral-test-password"), 0600); err != nil {
+	pass := filepath.Join(root, "password.dpapi")
+	protected, err := cryptCredential([]byte("ephemeral-test-password"), "password", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pass, protected, 0600); err != nil {
 		t.Fatal(err)
 	}
 	c := Config{RepositoryJobID: "66666666-6666-6666-6666-666666666666", ResticPath: restic, Repository: filepath.Join(root, "repository"), PasswordFile: pass, Host: "recovery-test-host", AgentID: "11111111-1111-1111-1111-111111111111", AgentTokenFile: filepath.Join(root, "token"), Sources: []string{source}}
@@ -97,6 +117,21 @@ func TestManagedRecoveryRoundTrip(t *testing.T) {
 		t.Fatalf("snapshots=%v error=%v", snapshots, err)
 	}
 	sid := snapshots[0].ID
+	readSize := func(jobID string) recoverySize {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(root, "recovery-size.json"))
+		var size recoverySize
+		if err != nil || json.Unmarshal(data, &size) != nil || size.JobID != jobID {
+			t.Fatal("missing or stale restore measurements", err)
+		}
+		return size
+	}
+	if _, err := executeManaged(context.Background(), c, lease{ID: "list", Operation: "snapshots"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readSize("list").Snapshots[sid]; got != uint64(len("literal selectionmust not match globfull restore only")) {
+		t.Fatalf("snapshot logical size %d", got)
+	}
 	replacement := c
 	replacement.Host = "replacement-laptop"
 	replacement.AgentID = "44444444-4444-4444-4444-444444444444"
@@ -167,6 +202,7 @@ func TestManagedRecoveryRoundTrip(t *testing.T) {
 		}
 		destination := result.(map[string]any)["restorePath"].(string)
 		count := 0
+		var restoredBytes uint64
 		if err := filepath.WalkDir(destination, func(p string, d os.DirEntry, e error) error {
 			if e != nil {
 				return e
@@ -181,6 +217,7 @@ func TestManagedRecoveryRoundTrip(t *testing.T) {
 				if err != nil {
 					return err
 				}
+				restoredBytes += uint64(len(restored))
 				if string(original) != string(restored) {
 					t.Errorf("content differs: %s", p)
 				}
@@ -188,6 +225,9 @@ func TestManagedRecoveryRoundTrip(t *testing.T) {
 			return nil
 		}); err != nil {
 			t.Fatal(err)
+		}
+		if size := readSize(test.id); size.Restored != restoredBytes || size.Total != restoredBytes {
+			t.Fatalf("restored %d bytes, measured %+v", restoredBytes, size)
 		}
 		if count != test.count {
 			t.Fatalf("restored %d files, want %d", count, test.count)

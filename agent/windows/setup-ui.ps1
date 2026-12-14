@@ -295,7 +295,10 @@ function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
         $editConnection.Text=if($editing){'Hide details'}else{'Edit connection'}
     }.GetNewClosure()
     $editConnection.Add_Click({ & $setConnectionEditing (!$controller.Visible) }.GetNewClosure())
+    $existingPath=Join-Path $env:ProgramData 'FortressBackup\agent.json'
+    $saved=@{Config=$null}
     $changed={
+        if($state.Worker){return}
         $state.ConnectionChanged=$true
         $backupButton.Enabled=$false
         if($state.Profile -and !$state.Worker){
@@ -316,8 +319,12 @@ function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
         $status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#B42318')
         if(![uri]::TryCreate($address,[UriKind]::Absolute,[ref]$uri) -or $uri.Scheme -ne 'https' -or $uri.UserInfo -or $uri.AbsolutePath -ne '/' -or $uri.Query -or $uri.Fragment){$status.Text='Enter a trusted HTTPS controller address.';$controller.Select();return}
         if(![guid]::TryParse($id.Text.Trim(),[ref]$parsedId)){$status.Text='Enter the enrollment client ID from Managed Clients.';$id.Select();return}
-        if($token.Text -notmatch '^[A-Za-z0-9_-]{32,256}$'){$status.Text='Enter the enrollment token from Managed Clients.';$token.Select();return}
-        $state.Controller=$address;$state.Id=$id.Text.Trim();$state.Token=$token.Text
+        $secret=$token.Text
+        if(!$secret -and $saved.Config -and $address -ceq $saved.Config.controllerUrl.TrimEnd('/') -and $id.Text.Trim() -ceq $saved.Config.agentId){
+            try{. (Join-Path $SetupRoot 'provision.ps1');$secret=Read-FortressToken $saved.Config}catch{$status.Text='Cannot unlock the saved token. Enter a new enrollment token.';return}
+        }
+        if($secret -notmatch '^[A-Za-z0-9_-]{32,256}$'){$status.Text='Enter the enrollment token from Managed Clients.';$token.Select();return}
+        $state.Controller=$address;$state.Id=$id.Text.Trim();$state.Token=$secret
         $state.Stage='connect';$state.Profile=$null
         $install.Enabled=$false;$connect.Enabled=$false;$controller.Enabled=$false;$id.Enabled=$false;$token.Enabled=$false
         $add.Enabled=$false;$remove.Enabled=$false;$undo.Enabled=$false;$close.Enabled=$false;$backupButton.Enabled=$false;$recoveryButton.Enabled=$false
@@ -391,6 +398,11 @@ function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
                 $close.Text='Close app'
                 $form.AcceptButton=$install
             }
+            if($state.Profile -and ($state.Stage -eq 'install' -or $state.Profile.runtimeUpdated)){
+                $saved.Config=Get-Content -LiteralPath $existingPath -Raw | ConvertFrom-Json
+                $tokenLabel.Text='Enrollment token (saved)'
+                $token.Clear()
+            }
         }catch{
             $status.ScrollBars='Vertical';$status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#B42318')
             if($state.Stage -eq 'connect'){
@@ -410,19 +422,20 @@ function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
         }
     }.GetNewClosure())
     $form.Add_FormClosed({$timer.Stop();$timer.Dispose();$state.Token='';$token.Clear();$state.Profile=$null}.GetNewClosure())
-    $existingPath=Join-Path $env:ProgramData 'FortressBackup\agent.json'
     if(Test-Path -LiteralPath $existingPath){
         try {
             $existing=Get-Content -LiteralPath $existingPath -Raw | ConvertFrom-Json
             $connectionState.Text='Saved connection'
             $controller.Text=[string]$existing.controllerUrl
             $id.Text=[string]$existing.agentId
-            if($existing.agentTokenFile){$token.Text=[IO.File]::ReadAllText([string]$existing.agentTokenFile).Trim()}
+            if($existing.agentTokenFile){$saved.Config=$existing;$tokenLabel.Text='Enrollment token (saved)'}
             foreach($source in $existing.sources){if($source -and !$folders.Items.Contains([string]$source)){[void]$folders.Items.Add([string]$source)}}
             $status.Text='Saved settings loaded. Connect to verify your destination.'
         }catch{$status.Text='Existing settings could not be loaded. Enter enrollment credentials to configure this laptop again.'}
     }
     $state.SavedFolders=@($folders.Items)
+    $clearToken={$token.Clear();$tokenLabel.Text='Enrollment token'}.GetNewClosure()
+    $controller.Add_TextChanged($clearToken);$id.Add_TextChanged($clearToken)
     $controller.Add_TextChanged($changed);$id.Add_TextChanged($changed);$token.Add_TextChanged($changed)
     & $updateFolders
     $recoveryPanel=Add-RecoveryPanel $form $state $content $backupButton
@@ -450,7 +463,7 @@ function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
         $form.MinimumSize=New-Object Drawing.Size([Math]::Min($form.MinimumSize.Width,$area.Width-24),[Math]::Min($form.MinimumSize.Height,$area.Height-24))
         $form.Size=New-Object Drawing.Size([Math]::Min($form.Width,$area.Width-24),[Math]::Min($form.Height,$area.Height-24))
     }.GetNewClosure())
-    if($AutoConnect -and $controller.Text -and $id.Text -and $token.Text){$form.Add_Shown({if(!$state.Worker){$connect.PerformClick()}}.GetNewClosure())}
+    if($AutoConnect -and $controller.Text -and $id.Text -and $saved.Config){$form.Add_Shown({if(!$state.Worker){$connect.PerformClick()}}.GetNewClosure())}
     $timer.Start()
     return $form
 }

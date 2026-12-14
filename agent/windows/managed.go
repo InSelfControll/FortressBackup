@@ -39,6 +39,10 @@ func writePending(path string, report pendingReport) error {
 	if err != nil {
 		return err
 	}
+	return writePrivateFile(path, data)
+}
+
+func writePrivateFile(path string, data []byte) error {
 	temp, err := os.CreateTemp(filepath.Dir(path), ".fortress-report-*")
 	if err != nil {
 		return err
@@ -92,7 +96,7 @@ func agentCredentials(c Config) (string, string, error) {
 	if c.AgentID == "" || c.AgentTokenFile == "" {
 		return "", "", errors.New("agentId and agentTokenFile required")
 	}
-	tokenBytes, err := os.ReadFile(c.AgentTokenFile)
+	tokenBytes, err := readCredential(c.AgentTokenFile, "token|"+c.ControllerURL+"|"+c.AgentID)
 	if err != nil {
 		return "", "", err
 	}
@@ -294,6 +298,11 @@ func managedOnce(ctx context.Context, c Config, preflight bool) error {
 	if result != nil {
 		message = poll.Job.Operation + " operation failed; see the laptop agent log"
 		fmt.Fprintln(os.Stderr, result)
+		if poll.Job.Operation == "restore" {
+			// The next scheduled check-in replaces agent.log. Keep one bounded
+			// diagnostic in the same protected directory, never in the report.
+			saveRestoreFailure(filepath.Dir(c.AgentTokenFile), poll.Job.ID)
+		}
 	}
 	if stopped.Load() {
 		message = "Operation canceled; partial restore files, if any, are in the protected recovery directory"
