@@ -197,6 +197,10 @@ try {
     $window=New-SetupWindow -SetupRoot $PSScriptRoot -AutoConnect:$false
     try {
         $window.Show()
+        $expectedVersion='v'+[Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $PSScriptRoot 'FortressBackup.exe')).ProductVersion
+        if($env:FORTRESS_VERSION -and $expectedVersion -ne $env:FORTRESS_VERSION){throw 'App version differs from the installer version'}
+        $appLabel=$window.Controls.Find('appVersion',$true)[0]
+        if(!$appLabel.Visible -or $appLabel.Text -ne ('App '+$expectedVersion)){throw 'Desktop version missing from Device settings'}
         $window.Controls.Find('controller',$true)[0].Clear()
         $window.Controls.Find('folders',$true)[0].Items.Clear()
         $window.Controls.Find('connect',$true)[0].PerformClick()
@@ -247,6 +251,7 @@ try {
         if(Test-Path -LiteralPath $legacy){throw 'Legacy plaintext token survived upgrade'}
         $migrated=Get-Content -LiteralPath $installedCfg -Raw | ConvertFrom-Json
         if((Read-FortressToken $migrated) -cne $expectedToken -or $window.Controls.Find('token',$true)[0].Text){throw 'Saved enrollment was lost or copied into the UI'}
+        if($window.Controls.Find('agentVersion',$true)[0].Text -ne ('Agent '+$expectedVersion)){throw 'Agent version missing after upgrade'}
         if(!$window.Tag.Profile.runtimeUpdated){throw 'New app did not update the older SYSTEM runtime automatically'}
         if(!$window.Controls.Find('folders',$true)[0].Visible -or $window.Controls.Find('folderLabel',$true)[0].Text -ne 'Backup folders (1)'){throw 'Saved folder count is missing'}
         $window.Controls.Find('folders',$true)[0].SelectedIndex=0
@@ -286,6 +291,7 @@ try {
         $window.Show();$window.Controls.Find('backups',$true)[0].PerformClick()
         $recovery=$window.Controls.Find('recovery',$true)[0]
         if(!$recovery.Visible){throw 'Recovery did not open in the existing window'}
+        if(!$window.Controls.Find('appVersion',$true)[0].Visible -or !$window.Controls.Find('agentVersion',$true)[0].Visible){throw 'Versions missing from Snapshots'}
         if($window.Controls.Find('backups',$true)[0].Text -ne 'Snapshots' -or $window.Controls.Find('backupNow',$true)[0].Text -ne 'Backup now'){throw 'Snapshot / backup navigation missing'}
         Wait-RecoveryUI {$recovery.Controls.Find('status',$true)[0].Text -like '*Client already has an active job*' -and $recovery.Controls.Find('load',$true)[0].Enabled}
         if($recovery.Controls.Find('status',$true)[0].Text -match 'EndInvoke|Exception calling'){throw 'Recovery exposed its reflection wrapper instead of the actionable error'}

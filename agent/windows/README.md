@@ -25,7 +25,7 @@ Go dependencies, run `go mod vendor` in `agent/windows` and commit the updated
 cd agent/windows
 go test ./...
 go vet ./...
-.\build.ps1 -Version v0.1.1-dev
+.\build.ps1 -Version v0.1.2-dev
 ```
 
 The GitHub Actions Windows workflow builds the executable and tests task

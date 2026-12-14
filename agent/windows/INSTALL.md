@@ -8,13 +8,21 @@ separate Restic download is needed.
 
 For a development build, open the **Windows backup agent** run in GitHub Actions.
 Download **fortress-installer-windows-x64** from Artifacts, extract the ZIP, and
-run **FortressBackup-Setup-v0.1.1-dev.exe**. The separate **fortress-agent-windows-amd64**
+run the installer, for example `FortressBackup-Setup-v0.1.2-dev.333.exe`. The separate **fortress-agent-windows-amd64**
 artifact contains only the application and agent binaries with their checksums.
 
 The installer adds the app to `C:\Program Files\FortressBackup`, the Start menu,
 and Windows **Installed apps**. You can open configuration after Finish or skip
 it and configure later. Installing the app does not enroll a client or start an
 unconfigured backup task.
+
+To upgrade, close Fortress Backup and run the new installer over the existing
+installation. Keep your saved settings and open the app when setup finishes.
+Check the sidebar on **Device settings** or **Snapshots** after an update.
+**App** shows the installed desktop version. **Agent** shows the separate
+background executable used for backups and restores. On a configured device,
+let the app reconnect and check that both versions match, including the build
+number. If they differ, check the connection status before retrying a restore.
 
 The app and installer now use the Fortress shield/check icon. Current prereleases
 are **unsigned** because no verified signing identity is configured. A clean

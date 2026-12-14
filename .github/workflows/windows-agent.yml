@@ -15,7 +15,7 @@ on:
 permissions:
   contents: read
 env:
-  FORTRESS_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.1.1-dev' }}
+  FORTRESS_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v0.1.2-dev.{0}', github.run_number) }}
 jobs:
   build:
     runs-on: windows-2022
@@ -56,7 +56,7 @@ jobs:
           cache: false
       - name: Build verification executable
         shell: powershell
-        run: ./agent/windows/build.ps1
+        run: ./agent/windows/build.ps1 -Version $env:FORTRESS_VERSION
       - name: Verify protected Azure, Drive, GCS and OneDrive setup
         shell: powershell
         run: ./agent/windows/test-cloud-setup.ps1
@@ -136,9 +136,14 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $artifacts = (Resolve-Path ./agent/windows).Path
           $downloads = Join-Path $env:RUNNER_TEMP 'fortress-installer-fixture'
-          & ./agent/windows/package.ps1 -AgentDirectory $artifacts -ResticPath (Join-Path $artifacts 'fortress-agent.exe') -RclonePath (Join-Path $artifacts 'fortress-agent.exe') -Version v0.0.0-ci -OutputDirectory $downloads
+          $fixture = @{AgentDirectory=$artifacts; ResticPath=(Join-Path $artifacts 'fortress-agent.exe'); RclonePath=(Join-Path $artifacts 'fortress-agent.exe')}
+          & ./agent/windows/package.ps1 @fixture -Version $env:FORTRESS_VERSION -OutputDirectory $downloads
           & ./agent/windows/check-release.ps1 -Directory $downloads -ReportPath (Join-Path $downloads 'Windows-trust-report.json')
-          & ./agent/windows/test-installer.ps1 -InstallerPath (Join-Path $downloads 'FortressBackup-Setup-v0.0.0-ci.exe')
+          # Give the prior installation different executable resources and checksums.
+          $prior = Join-Path $env:RUNNER_TEMP 'fortress-prior'
+          & ./agent/windows/build.ps1 -Version v0.0.0-ci
+          & ./agent/windows/package.ps1 @fixture -Version v0.0.0-ci -OutputDirectory $prior
+          & ./agent/windows/test-installer.ps1 -PreviousInstallerPath (Join-Path $prior 'FortressBackup-Setup-v0.0.0-ci.exe') -InstallerPath (Join-Path $downloads "FortressBackup-Setup-$env:FORTRESS_VERSION.exe")
       - name: Verify Windows VSS snapshot and full Restic restore
         shell: pwsh
         run: |
