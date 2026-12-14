@@ -17,6 +17,10 @@ from source is optional. Enrollment alone does not install the agent.
 
 ## Build
 
+OrbitBuild compiles the Windows agent offline for x64 and ARM64. After changing
+Go dependencies, run `go mod vendor` in `agent/windows` and commit the updated
+`vendor/` directory with `go.mod` and `go.sum`.
+
 ```powershell
 cd agent/windows
 go test ./...
