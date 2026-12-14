@@ -126,7 +126,7 @@ func execute(ctx context.Context, c Config, operation string, updates ...func(ba
 	args := []string{}
 	switch operation {
 	case "backup":
-		args = append(args, "backup", "--json", "--exclude-caches")
+		args = append(args, "backup", "--json", "--exclude-caches", "--exclude", ".fortress-secrets-*")
 		if c.UseVSS {
 			args = append(args, "--use-fs-snapshot")
 		}
@@ -155,7 +155,12 @@ func execute(ctx context.Context, c Config, operation string, updates ...func(ba
 	return runRestic(ctx, c, args, output)
 }
 
-func runRestic(ctx context.Context, c Config, arguments []string, output io.Writer) error {
+func runRestic(ctx context.Context, c Config, arguments []string, output io.Writer) (result error) {
+	finish, err := prepareCredentials(&c)
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, finish()) }()
 	args := []string{"--repo", c.Repository, "--password-file", c.PasswordFile}
 	cloudArgs, cloudEnv, err := cloudOptions(c)
 	if err != nil {

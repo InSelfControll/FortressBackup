@@ -36,7 +36,7 @@ Add to the existing `agent.json`:
 {
   "controllerUrl": "https://fortress.example.net",
   "agentId": "enrollment-id",
-  "agentTokenFile": "C:\\ProgramData\\FortressBackup\\agent-token.txt"
+  "agentTokenFile": "C:\\FortressSetup\\agent-token.txt"
 }
 ```
 These three fields must be merged into the agent's backup configuration, which must also include Restic repository, passwordFile, sources and VSS preference. Restrict the token, config, SSH identity and password file ACLs to the scheduled-task identity and Administrators. Use dedicated Hetzner Storage Box credentials.

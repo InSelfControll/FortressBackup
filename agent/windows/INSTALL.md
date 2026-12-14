@@ -41,7 +41,7 @@ reconnect and save before starting a backup. Closing the app before saving
 leaves your current backup configuration unchanged.
 
 Reopen Fortress Backup to edit folders later. It automatically validates the saved connection, updates an older background runtime with the installed release using the existing protected setup/rollback checks, and loads the
-masked enrollment token, and selected folders. Saving folder changes preserves
+selected folders. The saved token stays out of the text box. Saving folder changes preserves
 existing exclusions, host name, timeout, and VSS settings.
 
 The repository must already be initialized and reachable from the laptop. Use
@@ -55,6 +55,26 @@ Diagnostics are in `C:\ProgramData\FortressBackup\setup-check.log` and `agent.lo
 After saving, follow check-ins and operations in **Managed Clients**. A successful
 installation/configuration does not mean a backup has completed; test a backup
 and a complete restore before relying on it. Windows clients remain pre-production.
+
+## Protect saved credentials
+
+After upgrading, open Fortress Backup and let it reconnect successfully. This
+updates the SYSTEM task and replaces old plaintext credentials in ProgramData
+with encrypted `*.dpapi` files. If verification fails, the previous installation
+is restored. Retry after the current job finishes. Manual deployments must run
+the updated task installer and remove any unneeded plaintext setup copies.
+
+The enrollment token is bound to the controller and client ID. Machine DPAPI
+also protects the repository password, SSH key, Azure key and cloud credentials.
+The additional random key in `HKLM\SOFTWARE\FortressBackup` and the installed
+files are restricted to SYSTEM and local administrators. Keep the registry key
+when retaining configuration. A copied folder alone cannot unlock these files.
+
+External tools receive temporary files in a restricted Windows temp directory.
+The agent excludes them from backups and removes them on return. An abrupt
+shutdown can leave restricted temporary files. A local administrator or SYSTEM
+can still access credentials. If older copies were exposed, revoke the old
+enrollment, enroll again and rotate affected storage credentials.
 
 ## Backup progress
 

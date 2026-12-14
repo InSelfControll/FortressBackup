@@ -24,7 +24,7 @@ func cloudOptions(c Config) ([]string, []string, error) {
 		if !regexp.MustCompile(`^[a-z0-9]{3,24}$`).MatchString(c.AzureAccountName) || !regular(c.AzureKeyFile) {
 			return nil, nil, errors.New("Azure requires its saved account name and protected account key file")
 		}
-		key, err := os.ReadFile(c.AzureKeyFile)
+		key, err := readCredential(c.AzureKeyFile, "azure")
 		if err != nil || len(key) > 512 || !regexp.MustCompile(`^[A-Za-z0-9+/]{40,}={0,2}$`).MatchString(strings.TrimSpace(string(key))) {
 			return nil, nil, errors.New("invalid Azure account key file")
 		}
@@ -34,7 +34,7 @@ func cloudOptions(c Config) ([]string, []string, error) {
 		if !regular(c.GCSCredentialsFile) {
 			return nil, nil, errors.New("Google Cloud Storage requires a protected Google credential file")
 		}
-		data, err := os.ReadFile(c.GCSCredentialsFile)
+		data, err := readCredential(c.GCSCredentialsFile, "gcs")
 		var credentials struct {
 			Type     string `json:"type"`
 			TokenURI string `json:"token_uri"`

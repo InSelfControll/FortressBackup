@@ -1,14 +1,14 @@
 #requires -Version 5.1
 # Fixed outbound operations share the controller's queue and appear on its dashboard.
-function Invoke-RecoveryAPI([string]$Route,$Body){
+function Invoke-RecoveryAPI([string]$Provision,[string]$Route,$Body){
+    . $Provision
     $ErrorActionPreference='Stop'
     $configPath=Join-Path $env:ProgramData 'FortressBackup\agent.json'
     if(!(Test-Path -LiteralPath $configPath)){throw 'Save and connect in Configuration first.'}
     $config=Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
     $uri=$null
     if(![uri]::TryCreate([string]$config.controllerUrl,[UriKind]::Absolute,[ref]$uri) -or $uri.Scheme -ne 'https' -or $uri.UserInfo -or $uri.AbsolutePath -ne '/' -or $uri.Query -or $uri.Fragment){throw 'Configure a trusted HTTPS controller first.'}
-    $secret=[IO.File]::ReadAllText([string]$config.agentTokenFile).Trim()
-    if($secret -notmatch '^[A-Za-z0-9_-]{32,256}$'){throw 'Saved enrollment credentials are invalid. Save and connect again.'}
+    $secret=Read-FortressToken $config
     [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
     try {
         $result=Invoke-RestMethod -Uri ($config.controllerUrl.TrimEnd('/')+'/api/managed-agents/'+$Route) -Method Post -ContentType 'application/json' -Headers @{'Authorization'='Bearer '+$secret;'X-Fortress-Agent-Id'=[string]$config.agentId} -Body ($Body | ConvertTo-Json -Depth 8 -Compress) -TimeoutSec 30 -MaximumRedirection 0
@@ -51,6 +51,7 @@ function Get-FortressRecoverySize([string]$JobId){
 function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
     $formatBytes=${function:Format-FortressBytes}
     $readSize=${function:Get-FortressRecoverySize}
+    $provisionPath=Join-Path $PSScriptRoot 'provision.ps1'
     $invokeAPI=${function:Invoke-RecoveryAPI}
     $errorMessage=${function:Get-FortressErrorMessage}
     $panel=New-FortressControl $Content Panel recovery
@@ -189,7 +190,7 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
         if($operation -in @('snapshots','files')){$empty.Text=$activity.Text+'...'}
         $status.Text='Contacting the controller...'; & $setEnabled $false
         $r.Worker=[PowerShell]::Create()
-        [void]$r.Worker.AddScript($invokeAPI.ToString()).AddArgument('request').AddArgument(@{operation=$operation;request=$request})
+        [void]$r.Worker.AddScript($invokeAPI.ToString()).AddArgument($provisionPath).AddArgument('request').AddArgument(@{operation=$operation;request=$request})
         $r.Pending=$r.Worker.BeginInvoke();$SetupState.RecoveryWorker=$true
     }.GetNewClosure()
     $browse={param([string]$path)
@@ -252,7 +253,7 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
         $target=[IO.Path]::GetFullPath($r.RestorePath)
         if($target.StartsWith($base,[StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $target -PathType Container)){Start-Process explorer.exe -ArgumentList ('"'+$target+'"')}
     }.GetNewClosure())
-    $cancel.Add_Click({if(!$r.Worker -and $r.Job -and $r.Job.state -in @('pending','running')){$r.Worker=[PowerShell]::Create();[void]$r.Worker.AddScript($invokeAPI.ToString()).AddArgument('cancel').AddArgument(@{id=$r.Job.id});$r.Pending=$r.Worker.BeginInvoke();$SetupState.RecoveryWorker=$true}}.GetNewClosure())
+    $cancel.Add_Click({if(!$r.Worker -and $r.Job -and $r.Job.state -in @('pending','running')){$r.Worker=[PowerShell]::Create();[void]$r.Worker.AddScript($invokeAPI.ToString()).AddArgument($provisionPath).AddArgument('cancel').AddArgument(@{id=$r.Job.id});$r.Pending=$r.Worker.BeginInvoke();$SetupState.RecoveryWorker=$true}}.GetNewClosure())
     $timer=New-Object Windows.Forms.Timer;$timer.Interval=200
     $timer.Add_Tick({
         if($r.Worker -and $r.Pending.IsCompleted){
@@ -374,7 +375,7 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
         }
         if(!$r.Worker -and $r.Job -and $r.Job.state -in @('pending','running') -and [datetime]::UtcNow -ge $r.NextPoll){
             $r.Worker=[PowerShell]::Create()
-            [void]$r.Worker.AddScript($invokeAPI.ToString()).AddArgument('result').AddArgument(@{id=$r.Job.id})
+            [void]$r.Worker.AddScript($invokeAPI.ToString()).AddArgument($provisionPath).AddArgument('result').AddArgument(@{id=$r.Job.id})
             $r.Pending=$r.Worker.BeginInvoke();$SetupState.RecoveryWorker=$true
         }
     }.GetNewClosure())

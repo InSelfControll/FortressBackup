@@ -26,7 +26,9 @@ try{
   $saved=Get-Content -LiteralPath (Join-Path $runtime 'agent.json') -Raw | ConvertFrom-Json
   $field=if($backend -eq 'azure'){'azureKeyFile'}elseif($backend -eq 'gcs'){'gcsCredentialsFile'}else{'rcloneConfigFile'}
   $expected=if($backend -eq 'azure'){$profile.azureAccountKey}elseif($backend -eq 'gcs'){$profile.gcsCredentials}else{$profile.rcloneConfig}
-  if([IO.File]::ReadAllText($saved.$field) -cne $expected){throw 'Cloud credential copy changed its contents'}
+  $purpose=if($backend -in @('gdrive','onedrive')){'rclone'}else{$backend}
+  if($saved.$field -notlike '*.dpapi' -or [IO.File]::ReadAllText($saved.$field).Contains($expected)){throw 'Cloud credential stored in plaintext'}
+  if([Text.Encoding]::UTF8.GetString((Read-FortressSecret $saved.$field $purpose)) -cne $expected){throw 'Cloud credential did not decrypt correctly'}
   $acl=Get-Acl -LiteralPath $saved.$field
   if(!$acl.AreAccessRulesProtected -or @($acl.Access | Where-Object {$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -notin @('S-1-5-18','S-1-5-32-544')}).Count){throw 'Cloud credentials have an unsafe ACL'}
   & (Join-Path $runtime 'fortress-agent.exe') -config (Join-Path $runtime 'agent.json') -operation validate

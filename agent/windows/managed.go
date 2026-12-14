@@ -96,7 +96,7 @@ func agentCredentials(c Config) (string, string, error) {
 	if c.AgentID == "" || c.AgentTokenFile == "" {
 		return "", "", errors.New("agentId and agentTokenFile required")
 	}
-	tokenBytes, err := os.ReadFile(c.AgentTokenFile)
+	tokenBytes, err := readCredential(c.AgentTokenFile, "token|"+c.ControllerURL+"|"+c.AgentID)
 	if err != nil {
 		return "", "", err
 	}

@@ -97,8 +97,12 @@ func TestManagedRecoveryRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	pass := filepath.Join(root, "password")
-	if err := os.WriteFile(pass, []byte("ephemeral-test-password"), 0600); err != nil {
+	pass := filepath.Join(root, "password.dpapi")
+	protected, err := cryptCredential([]byte("ephemeral-test-password"), "password", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pass, protected, 0600); err != nil {
 		t.Fatal(err)
 	}
 	c := Config{RepositoryJobID: "66666666-6666-6666-6666-666666666666", ResticPath: restic, Repository: filepath.Join(root, "repository"), PasswordFile: pass, Host: "recovery-test-host", AgentID: "11111111-1111-1111-1111-111111111111", AgentTokenFile: filepath.Join(root, "token"), Sources: []string{source}}

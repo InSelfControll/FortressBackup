@@ -17,6 +17,7 @@ param(
     [switch]$VerifySetup
 )
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'provision.ps1')
 if($DailyHour -lt 0 -or $DailyHour -gt 23){throw 'Invalid DailyHour'}
 if($TaskName -notmatch '^[a-zA-Z0-9_-]{1,64}$'){throw 'Invalid task name'}
 $sourceAgent=(Resolve-Path -LiteralPath $AgentPath -ErrorAction Stop).Path
@@ -53,6 +54,13 @@ function Set-ProtectedSecurityDescriptor([string]$Path,[switch]$Directory){
 function Assert-FileDigest([string]$Path,[string]$Expected,[string]$Label){
     if((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ine $Expected){throw "$Label SHA256 mismatch"}
 }
+function Install-Secret([string]$Source,[string]$Destination,[string]$Purpose){
+    $item=Get-Item -LiteralPath $Source -Force -ErrorAction Stop
+    if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $item.PSIsContainer){throw 'Invalid credential file'}
+    $bytes=Read-FortressSecret $Source $Purpose
+    Save-FortressSecret $Destination $bytes $Purpose
+    Set-ProtectedSecurityDescriptor -Path $Destination
+}
 function Copy-Protected([string]$source,[string]$destination){
     $item=Get-Item -LiteralPath $source -Force -ErrorAction Stop
     if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'Reparse-point input rejected'}
@@ -70,31 +78,31 @@ New-Item -ItemType Directory -Path $staging | Out-Null
 Set-ProtectedSecurityDescriptor -Path $staging -Directory
 $agent=Join-Path $root 'fortress-agent.exe'
 $restic=Join-Path $root 'restic.exe'
-$password=Join-Path $root 'repo-password.txt'
-$token=Join-Path $root 'agent-token.txt'
+$password=Join-Path $root 'repo-password.txt.dpapi'
+$token=Join-Path $root 'agent-token.txt.dpapi'
 $configuration=Join-Path $root 'agent.json'
 $stagedAgent=Join-Path $staging 'fortress-agent.exe'
 $stagedRestic=Join-Path $staging 'restic.exe'
-$stagedPassword=Join-Path $staging 'repo-password.txt'
-$stagedToken=Join-Path $staging 'agent-token.txt'
+$stagedPassword=Join-Path $staging 'repo-password.txt.dpapi'
+$stagedToken=Join-Path $staging 'agent-token.txt.dpapi'
 $stagedConfig=Join-Path $staging 'agent.json'
 try{
     Copy-Protected $sourceAgent $stagedAgent
     Copy-Protected $resticSource $stagedRestic
     Assert-FileDigest -Path $stagedAgent -Expected $AgentSha256 -Label 'Staged agent binary'
     Assert-FileDigest -Path $stagedRestic -Expected $ResticSha256 -Label 'Staged Restic binary'
-    Copy-Protected $sourcePassword $stagedPassword
-    if($Managed){Copy-Protected $sourceToken $stagedToken}
+    Install-Secret $sourcePassword $stagedPassword 'password'
+    if($Managed){Install-Secret $sourceToken $stagedToken ('token|'+$config.controllerUrl+'|'+$config.agentId)}
     if($hasSFTP){
-        Copy-Protected $sourceSSHKey (Join-Path $staging 'storage-key')
+        Install-Secret $sourceSSHKey (Join-Path $staging 'storage-key.dpapi') 'ssh'
         Copy-Protected $sourceKnownHosts (Join-Path $staging 'known_hosts')
-        $config.sftpKeyFile=Join-Path $root 'storage-key'
+        $config.sftpKeyFile=Join-Path $root 'storage-key.dpapi'
         $config.sftpKnownHostsFile=Join-Path $root 'known_hosts'
     }
     $cloudPayload=@()
-    foreach($entry in @(@('azureKeyFile','azure-key.txt'),@('rcloneConfigFile','rclone.conf'),@('gcsCredentialsFile','google-credentials.json'))){
+    foreach($entry in @(@('azureKeyFile','azure-key.txt.dpapi','azure'),@('rcloneConfigFile','rclone.conf.dpapi','rclone'),@('gcsCredentialsFile','google-credentials.json.dpapi','gcs'))){
         if($config.($entry[0])){
-            Copy-Protected (Resolve-Path -LiteralPath $config.($entry[0])).Path (Join-Path $staging $entry[1])
+            Install-Secret (Resolve-Path -LiteralPath $config.($entry[0])).Path (Join-Path $staging $entry[1]) $entry[2]
             $config.($entry[0])=Join-Path $root $entry[1]
             $cloudPayload+=$entry[1]
         }
@@ -111,10 +119,18 @@ try{
     [IO.File]::WriteAllText($stagedConfig, ($config | ConvertTo-Json -Depth 8), (New-Object Text.UTF8Encoding($false)))
     Set-ProtectedSecurityDescriptor -Path $stagedConfig
 
-    $payloadNames=@('fortress-agent.exe','restic.exe','repo-password.txt','agent.json')
+    $payloadNames=@('fortress-agent.exe','restic.exe','repo-password.txt.dpapi','agent.json')
     $payloadNames+=$cloudPayload
-    if($Managed){$payloadNames+='agent-token.txt'}
-    if($hasSFTP){$payloadNames+=@('storage-key','known_hosts')}
+    if($Managed){$payloadNames+='agent-token.txt.dpapi'}
+    if($hasSFTP){$payloadNames+=@('storage-key.dpapi','known_hosts')}
+    # Retire legacy plaintext and obsolete backend secrets in the same
+    # rollback transaction as the verified runtime upgrade.
+    $retired=@('repo-password.txt','storage-key','azure-key.txt','rclone.conf','google-credentials.json')
+    if($Managed){$retired+='agent-token.txt'}
+    foreach($name in @($retired)){
+        if(($name+'.dpapi') -notin $payloadNames){$retired+=($name+'.dpapi')}
+    }
+    $payloadNames+=$retired
     $backedUp=@{}
     $installed=@{}
     $existingTask=$null
@@ -141,6 +157,7 @@ try{
                 Move-Item -LiteralPath $destination -Destination $backup
                 $backedUp[$name]=$backup
             }
+            if($name -in $retired){continue}
             Move-Item -LiteralPath $staged -Destination $destination
             $installed[$name]=$destination
         }

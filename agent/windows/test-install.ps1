@@ -62,6 +62,25 @@ try {
     Copy-Item -LiteralPath $exe -Destination (Join-Path $PSScriptRoot 'restic.exe') -Force
     & (Join-Path $installed 'fortress-agent.exe') -config $installedCfg -operation validate
     if($LASTEXITCODE -ne 0){throw 'Installed configuration cannot be read by the real agent'}
+    $secure=Get-Content -LiteralPath $installedCfg -Raw | ConvertFrom-Json
+    foreach($item in @($secure.agentTokenFile,$secure.passwordFile,'HKLM:\SOFTWARE\FortressBackup')){
+        $acl=Get-Acl -LiteralPath $item
+        if(!$acl.AreAccessRulesProtected -or @($acl.Access | Where-Object {$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -notin @('S-1-5-18','S-1-5-32-544')}).Count){throw 'Unsafe credential permissions'}
+    }
+    if($secure.agentTokenFile -notlike '*.dpapi' -or (Read-FortressToken $secure) -cne [IO.File]::ReadAllText($token)){throw 'Encrypted enrollment did not round trip'}
+    $blob=[IO.File]::ReadAllBytes($secure.agentTokenFile)
+    if([Text.Encoding]::UTF8.GetString($blob).Contains([IO.File]::ReadAllText($token))){throw 'Found plaintext enrollment token'}
+    foreach($property in @('controllerUrl','agentId')){
+        $changed=Get-Content -LiteralPath $installedCfg -Raw | ConvertFrom-Json
+        $changed.$property+='changed'
+        $rejected=$false
+        try{[void](Read-FortressToken $changed)}catch{$rejected=$true}
+        if(!$rejected){throw 'Saved token worked for a different controller or client'}
+    }
+    [IO.File]::WriteAllText($secure.agentTokenFile,('x'*43))
+    & (Join-Path $installed 'fortress-agent.exe') -config $installedCfg -operation validate
+    if($LASTEXITCODE -eq 0){throw 'Agent accepted plaintext in place of an encrypted token'}
+    [IO.File]::WriteAllBytes($secure.agentTokenFile,$blob)
     $bytes=[IO.File]::ReadAllBytes($installedCfg)
     if($bytes[0] -eq 239){throw 'Installer wrote a UTF-8 BOM'}
     # Exercise successful preflight with the real agent, a local trusted HTTPS
@@ -212,7 +231,11 @@ try {
     @(($hash.ToLowerInvariant()+'  fortress-agent.exe'),($resticHash.ToLowerInvariant()+'  restic.exe')) | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256SUMS') -Encoding ascii
     # A reopened configured app connects automatically without another button click.
     $reopenConfig=Get-Content -LiteralPath $installedCfg -Raw | ConvertFrom-Json
+    # Reconnect a pre-encryption installation and retire the legacy token.
     $reopenConfig.controllerUrl=$config.controllerUrl
+    $legacy=Join-Path $installed 'agent-token.txt'
+    [IO.File]::WriteAllText($legacy,$expectedToken)
+    $reopenConfig.agentTokenFile=$legacy
     [IO.File]::WriteAllText($installedCfg,($reopenConfig | ConvertTo-Json -Depth 8),(New-Object Text.UTF8Encoding($false)))
     $window=New-SetupWindow -SetupRoot $PSScriptRoot
     try{
@@ -220,6 +243,9 @@ try {
         $deadline=(Get-Date).AddSeconds(40)
         while(!$window.Tag.Profile -and (Get-Date) -lt $deadline){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 50}
         if(!$window.Tag.Profile){throw ('Saved enrollment did not reconnect automatically: '+$window.Controls.Find('status',$true)[0].Text)}
+        if(Test-Path -LiteralPath $legacy){throw 'Legacy plaintext token survived upgrade'}
+        $migrated=Get-Content -LiteralPath $installedCfg -Raw | ConvertFrom-Json
+        if((Read-FortressToken $migrated) -cne $expectedToken -or $window.Controls.Find('token',$true)[0].Text){throw 'Saved enrollment was lost or copied into the UI'}
         if(!$window.Tag.Profile.runtimeUpdated){throw 'New app did not update the older SYSTEM runtime automatically'}
         if(!$window.Controls.Find('folders',$true)[0].Visible -or $window.Controls.Find('folderLabel',$true)[0].Text -ne 'Backup folders (1)'){throw 'Saved folder count is missing'}
         $window.Controls.Find('folders',$true)[0].SelectedIndex=0
@@ -237,8 +263,8 @@ try {
     $generated=Join-Path $root 'generated credentials'
     $credentials=Save-ManagedRepository -Profile $profile -Directory $generated
     foreach($name in $credentials.Keys){$config[$name]=$credentials[$name]}
-    if([IO.File]::ReadAllText($config.passwordFile) -ne $profileFixture.password){throw 'Saved encryption password was not provisioned'}
-    if([IO.File]::ReadAllText($config.sftpKeyFile) -ne ($profileFixture.sshPrivateKey+"`n")){throw 'Saved SSH identity lost its final newline'}
+    if([Text.Encoding]::UTF8.GetString((Read-FortressSecret $config.passwordFile 'password')) -ne $profileFixture.password){throw 'Saved encryption password was not provisioned'}
+    if([Text.Encoding]::UTF8.GetString((Read-FortressSecret $config.sftpKeyFile 'ssh')) -ne ($profileFixture.sshPrivateKey+"`n")){throw 'Saved SSH identity lost its final newline'}
     if((Get-Acl -LiteralPath $generated).Sddl -match ';;;WD|;;;BU|;;;AU'){throw 'Provisioned credentials are readable by ordinary users'}
     $config | ConvertTo-Json | Set-Content -LiteralPath $cfg -Encoding UTF8
     & (Join-Path $PSScriptRoot 'install-task.ps1') -AgentPath $exe -ConfigPath $cfg -AgentSha256 $hash -ResticSha256 $resticHash -TaskName $task -Managed -VerifySetup
@@ -247,7 +273,7 @@ try {
     if(!(Test-Path -LiteralPath (Join-Path $root 'heartbeat'))){throw 'Setup never authenticated to the controller'}
     if((Get-Content -LiteralPath (Join-Path $installed 'setup-check.log') -Raw) -notmatch 'No queued job claimed'){throw 'Setup success diagnostics missing'}
     $savedConfig=Get-Content -LiteralPath $installedCfg -Raw|ConvertFrom-Json
-    if($savedConfig.sftpKeyFile -ne (Join-Path $installed 'storage-key') -or $savedConfig.sftpKnownHostsFile -ne (Join-Path $installed 'known_hosts')){throw 'Storage credential paths were not rewritten for SYSTEM'}
+    if($savedConfig.sftpKeyFile -ne (Join-Path $installed 'storage-key.dpapi') -or $savedConfig.sftpKnownHostsFile -ne (Join-Path $installed 'known_hosts')){throw 'Storage credential paths were not rewritten for SYSTEM'}
     # Exercise recovery in the same actual WinForms window with saved credentials.
     $window=New-SetupWindow -SetupRoot $PSScriptRoot -AutoConnect:$false
     function Wait-RecoveryUI([scriptblock]$Condition){
