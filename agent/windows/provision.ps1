@@ -3,20 +3,30 @@
 # would let any local user decrypt a copied blob. Keep extra random entropy
 # outside ProgramData and restrict it before writing the first value.
 function Get-FortressEntropy([string]$Purpose,[switch]$Create){
-    $path='HKLM:\SOFTWARE\FortressBackup'
-    if($Create){
-        if(!(Test-Path -LiteralPath $path)){New-Item -Path $path -ErrorAction Stop | Out-Null}
-        $acl=Get-Acl -LiteralPath $path
-        $acl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;;KA;;;SY)(A;;KA;;;BA)')
-        Set-Acl -LiteralPath $path -AclObject $acl -ErrorAction Stop
-    }
-    $key=Get-Item -LiteralPath $path -ErrorAction Stop
-    $seed=$key.GetValue('Entropy')
-    if($Create -and $null -eq $seed){
-        $seed=New-Object byte[] 32
-        $rng=[Security.Cryptography.RandomNumberGenerator]::Create()
-        try{$rng.GetBytes($seed)}finally{$rng.Dispose()}
-        New-ItemProperty -LiteralPath $path -Name Entropy -PropertyType Binary -Value $seed -ErrorAction Stop | Out-Null
+    $path='SOFTWARE\FortressBackup'
+    $base=[Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine','Registry64')
+    $key=$null
+    try{
+        if($Create){
+            $acl=New-Object Security.AccessControl.RegistrySecurity
+            $acl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;;KA;;;SY)(A;;KA;;;BA)')
+            $base.CreateSubKey($path,'ReadWriteSubTree',$acl).Dispose()
+            $key=$base.OpenSubKey($path,'ReadWriteSubTree','FullControl')
+            $key.SetAccessControl($acl)
+        }else{
+            $key=$base.OpenSubKey($path)
+        }
+        if(!$key){throw 'Windows credential key unavailable.'}
+        $seed=$key.GetValue('Entropy')
+        if($Create -and $null -eq $seed){
+            $seed=New-Object byte[] 32
+            $rng=[Security.Cryptography.RandomNumberGenerator]::Create()
+            try{$rng.GetBytes($seed)}finally{$rng.Dispose()}
+            $key.SetValue('Entropy',$seed,'Binary')
+        }
+    }finally{
+        if($key){$key.Dispose()}
+        $base.Dispose()
     }
     if($seed -isnot [byte[]] -or $seed.Length -ne 32){throw 'Missing Windows credential protection key. Reconnect this device.'}
     return ,([byte[]]($seed+[Text.Encoding]::UTF8.GetBytes($Purpose)))

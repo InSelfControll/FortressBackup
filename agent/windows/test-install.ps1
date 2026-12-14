@@ -63,8 +63,9 @@ try {
     & (Join-Path $installed 'fortress-agent.exe') -config $installedCfg -operation validate
     if($LASTEXITCODE -ne 0){throw 'Installed configuration cannot be read by the real agent'}
     $secure=Get-Content -LiteralPath $installedCfg -Raw | ConvertFrom-Json
-    foreach($item in @($secure.agentTokenFile,$secure.passwordFile,'HKLM:\SOFTWARE\FortressBackup')){
-        $acl=Get-Acl -LiteralPath $item
+    $reg=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\FortressBackup')
+    try{$keyAcl=$reg.GetAccessControl()}finally{$reg.Dispose()}
+    foreach($acl in @((Get-Acl -LiteralPath $secure.agentTokenFile),(Get-Acl -LiteralPath $secure.passwordFile),$keyAcl)){
         if(!$acl.AreAccessRulesProtected -or @($acl.Access | Where-Object {$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -notin @('S-1-5-18','S-1-5-32-544')}).Count){throw 'Unsafe credential permissions'}
     }
     if($secure.agentTokenFile -notlike '*.dpapi' -or (Read-FortressToken $secure) -cne [IO.File]::ReadAllText($token)){throw 'Encrypted enrollment did not round trip'}
