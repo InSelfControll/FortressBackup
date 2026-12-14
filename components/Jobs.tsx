@@ -1,7 +1,7 @@
 import { QueryStatus } from './QueryStatus';
 import React, { useState, useMemo } from 'react';
 import { BackupJob, JobStatus, BackupTool, AIConfig } from '../types';
-import { Archive, Plus, Filter, Search } from 'lucide-react';
+import { Archive, Plus, Filter } from 'lucide-react';
 import { RestoreModal } from './RestoreModal';
 import { useJobs, useSystems, useLocations } from '../client/api/queries';
 import { useDeleteJob, useRunJob } from '../client/api/mutations';
@@ -13,9 +13,10 @@ import { JobLogs } from './jobs/JobLogs';
 interface JobsProps {
   aiConfig: AIConfig;
   searchQuery?: string;
+  initialStatus?: JobStatus;
 }
 
-export const Jobs: React.FC<JobsProps> = ({ aiConfig, searchQuery: globalSearch = '' }) => {
+export const Jobs: React.FC<JobsProps> = ({ aiConfig, searchQuery = '', initialStatus }) => {
   const jobsQuery = useJobs();
   const { data: jobs = [] } = jobsQuery;
   const systemsQuery = useSystems();
@@ -35,19 +36,18 @@ export const Jobs: React.FC<JobsProps> = ({ aiConfig, searchQuery: globalSearch 
   const [restoreJob, setRestoreJob] = useState<BackupJob | null>(null);
 
   // Filter states
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<JobStatus | 'all'>('all');
+  const [statusFilter, setStatusFilter] = useState<JobStatus | 'all'>(initialStatus ?? 'all');
   const [toolFilter, setToolFilter] = useState<BackupTool | 'all'>('all');
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(!!initialStatus);
 
   const filteredJobs = useMemo(() => {
     return jobs.filter(job => {
-      const matchesSearch = job.name.toLowerCase().includes(searchQuery.toLowerCase()) && job.name.toLowerCase().includes(globalSearch.toLowerCase());
+      const matchesSearch = job.name.toLowerCase().includes(searchQuery.trim().toLowerCase());
       const matchesStatus = statusFilter === 'all' || job.status === statusFilter;
       const matchesTool = toolFilter === 'all' || job.tool === toolFilter;
       return matchesSearch && matchesStatus && matchesTool;
     });
-  }, [jobs, searchQuery, globalSearch, statusFilter, toolFilter]);
+  }, [jobs, searchQuery, statusFilter, toolFilter]);
 
   const openCreateModal = () => {
     setEditingJob(null);
@@ -84,17 +84,18 @@ export const Jobs: React.FC<JobsProps> = ({ aiConfig, searchQuery: globalSearch 
       <QueryStatus pending={locationsQuery.isPending} error={locationsQuery.error} retry={() => void locationsQuery.refetch()} />
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-black text-white tracking-tight">Backup Streams</h2>
-          <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest mt-1">Orchestrated backup jobs</p>
+          <h2 className="text-2xl font-semibold tracking-tight">Scheduled and manual jobs</h2>
+          <p className="mt-1 text-sm text-slate-400">Run backups, review logs, or restore files.</p>
         </div>
         <div className="flex flex-wrap gap-3">
           <button
-            onClick={() => setShowFilters(!showFilters)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all ${showFilters ? 'bg-indigo-600/10 text-indigo-400 border border-indigo-500/20' : 'bg-slate-800 text-slate-400 border border-slate-700 hover:border-slate-600'}`}
+            aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all ${showFilters ? 'bg-indigo-600/10 text-indigo-200 border border-indigo-500/20' : 'bg-slate-800 text-slate-400 border border-slate-700 hover:border-slate-600'}`}
           >
             <Filter size={16} /> Filters
+            {(statusFilter !== 'all' || toolFilter !== 'all') && <span aria-hidden>({Number(statusFilter !== 'all') + Number(toolFilter !== 'all')})</span>}
           </button>
-          <button onClick={openCreateModal} className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl font-bold text-sm shadow-lg shadow-indigo-500/20">
+          <button onClick={openCreateModal} className="btn-primary">
             <Plus size={16} /> Create Job
           </button>
         </div>
@@ -103,34 +104,23 @@ export const Jobs: React.FC<JobsProps> = ({ aiConfig, searchQuery: globalSearch 
       {/* Filter Bar */}
       {showFilters && (
         <div className="flex flex-wrap gap-4 p-4 bg-slate-800/40 rounded-2xl border border-slate-700/50 animate-in slide-in-from-top-2 duration-200">
-          <div className="flex-1 min-w-0 basis-full sm:basis-auto">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={16} />
-              <input
-                type="text"
-                placeholder="Search jobs..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl pl-10 pr-4 py-2 text-sm text-white outline-none focus:ring-1 focus:ring-indigo-500"
-              />
-            </div>
-          </div>
           <select
-            value={statusFilter}
+            aria-label="Job status" value={statusFilter}
             onChange={e => setStatusFilter(e.target.value as any)}
             className="bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-sm text-white outline-none"
           >
-            <option value="all">All Status</option>
+            <option value="all">All statuses</option>
             {Object.values(JobStatus).map(s => <option key={s} value={s}>{s}</option>)}
           </select>
           <select
-            value={toolFilter}
+            aria-label="Backup tool" value={toolFilter}
             onChange={e => setToolFilter(e.target.value as any)}
             className="bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-sm text-white outline-none"
           >
             <option value="all">All Tools</option>
             {Object.values(BackupTool).map(t => <option key={t} value={t}>{t}</option>)}
           </select>
+          <button className="text-sm text-indigo-300 hover:underline" onClick={() => {setToolFilter('all'); setStatusFilter('all');}}>Reset filters</button>
         </div>
       )}
 
@@ -141,8 +131,8 @@ export const Jobs: React.FC<JobsProps> = ({ aiConfig, searchQuery: globalSearch 
             <h3 className="text-lg font-medium text-slate-400">
               {jobs.length === 0 ? 'No backup jobs yet' : 'No jobs match your filters'}
             </h3>
-            <p className="text-slate-500 text-sm mt-2">
-              {jobs.length === 0 ? 'Create your first automated backup orchestration.' : 'Try adjusting your search or filter criteria.'}
+            <p className="text-slate-400 text-sm mt-2">
+              {jobs.length === 0 ? 'Create a job to schedule your first backup.' : 'Try adjusting your search or filter criteria.'}
             </p>
           </div>
         )}

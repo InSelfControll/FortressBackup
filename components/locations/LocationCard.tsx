@@ -35,7 +35,7 @@ export const LocationCard: React.FC<LocationCardProps> = ({
     const Icon = config.icon;
 
     return (
-        <div className="bg-slate-800/40 border border-slate-700/50 rounded-2xl min-w-0 p-4 sm:p-6 hover:border-indigo-500/40 transition-all group">
+        <div className="card hover:border-indigo-500/40 transition-all group">
             <div className="flex justify-between items-start mb-4">
                 <div className={`p-3 rounded-xl ${config.color} border`}>
                     <Icon size={24} />
@@ -47,15 +47,15 @@ export const LocationCard: React.FC<LocationCardProps> = ({
                             {connectionResult}
                         </span>
                     )}
-                    <span className="text-[10px] font-black uppercase text-slate-500 bg-slate-900 px-2 py-1 rounded border border-slate-800">{location.type}</span>
+                    <span className="text-xs font-semibold uppercase text-slate-400 bg-slate-900 px-2 py-1 rounded border border-slate-800">{location.type}</span>
                 </div>
             </div>
 
             <h3 className="text-lg break-words font-bold text-white mb-1">{location.name}</h3>
-            <p className="text-xs text-slate-500 font-mono truncate mb-4" title={location.path}>{location.path}</p>
+            <p className="text-xs text-slate-400 font-mono truncate mb-4" title={location.path}>{location.path}</p>
 
             {location.region && (
-                <p className="text-[10px] text-slate-600 mb-4">{['azure','gcs'].includes(location.type)?'Repository folder':'Region'}: {location.region}</p>
+                <p className="text-xs text-slate-400 mb-4">{['azure','gcs'].includes(location.type)?'Repository folder':'Region'}: {location.region}</p>
             )}
 
             <div className="flex flex-wrap gap-3 justify-between items-center pt-4 border-t border-slate-700/50">

@@ -1,250 +1,241 @@
 import * as API from '../client/api/resources';
 import { requireData } from '../client/api/client';
 import { useQueryClient } from '@tanstack/react-query';
-import { queryKeys } from '../client/api/queries';
 import toast from 'react-hot-toast';
 import { QueryStatus } from './QueryStatus';
 import {operationLabel} from './ManagedRestore';
 import { ManagedClientOverview } from './ManagedClients';
-import React, { useMemo, useState } from 'react';
-import {
-  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer,
-  PieChart, Pie, Cell
-} from 'recharts';
-import { BackupJob, JobStatus, System } from '../types';
-import { Activity, Server, HardDrive, AlertCircle, Play, Clock, AlertTriangle, CheckCircle2, Zap } from 'lucide-react';
+import React, { useState } from 'react';
+import { BackupJob, JobStatus, View } from '../types';
+import { Activity, Archive, ArrowRight, CheckCircle2, CircleAlert, HardDrive, LoaderCircle, Play, Server, Stethoscope } from 'lucide-react';
+import { queryKeys, useJobs, useSystems, useManagedAgents, useManagedActivity } from '../client/api/queries';
 
-import { useJobs, useSystems, useManagedAgents, useManagedActivity } from '../client/api/queries';
+interface DashboardProps {
+  searchQuery?: string;
+  onNavigate?: (view: View, query?: string, status?: JobStatus) => void;
+  onClearSearch?: () => void;
+}
 
-interface DashboardProps { searchQuery?: string; onOpenManagedClients?: () => void }
+const colors = {
+  [JobStatus.SUCCESS]: '#42d7ae', [JobStatus.RUNNING]: '#8f98ff', [JobStatus.FAILED]: '#fb8292',
+  [JobStatus.WARNING]: '#fbbf24', [JobStatus.REVIEW_REQUIRED]: '#fb923c',
+  [JobStatus.IDLE]: '#94a3b8', [JobStatus.CANCELED]: '#c4b5fd',
+};
+const statusLabel = (status: JobStatus) => status === JobStatus.REVIEW_REQUIRED ? 'Needs review' : status;
+const runTime = (job: BackupJob) => Date.parse(job.operationAt || job.lastRun || '') || 0;
+const runDate = new Intl.DateTimeFormat(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
 
-const StatCard = ({ title, value, subtext, icon: Icon, color }: any) => (
-  <div className="card" style={{ border: '1px solid var(--color-border-subtle)' }}>
-    <div className="flex items-center justify-between mb-4">
-      <div className="p-2.5 rounded-lg" style={{ backgroundColor: `${color}20` }}>
-        <Icon className="w-5 h-5" style={{ color }} />
-      </div>
-    </div>
-    <p className="text-xs mb-1" style={{ color: 'var(--color-text-muted)' }}>{title}</p>
-    <div className="flex flex-wrap items-baseline gap-2">
-      <h2 className="text-2xl font-bold" style={{ color: 'var(--color-text-primary)' }}>{value}</h2>
-      <span className="text-xs" style={{ color: 'var(--color-text-muted)' }}>{subtext}</span>
-    </div>
-  </div>
-);
+function sizeInBytes(job: BackupJob) {
+  const match = /^(\d+(?:\.\d+)?)\s*([KMGT]?)(i?)B$/i.exec(job.size?.trim() || '');
+  if (!match) return 0;
+  const power = ['', 'K', 'M', 'G', 'T'].indexOf(match[2].toUpperCase());
+  return Number(match[1]) * (match[3] ? 1024 : 1000) ** power;
+}
 
-const QuickActionCard = ({ title, description, icon: Icon, onClick, color, disabled }: any) => (
-  <button
-    disabled={disabled} onClick={onClick}
-    className="p-4 rounded-lg transition-all hover:opacity-90 disabled:opacity-50 text-left flex items-start gap-3"
-    style={{ backgroundColor: `${color}10`, border: `1px solid ${color}30` }}
-  >
-    <div className="p-2 rounded-md" style={{ backgroundColor: `${color}20` }}>
-      <Icon size={18} style={{ color }} />
-    </div>
-    <div>
-      <h4 className="font-medium text-sm" style={{ color: 'var(--color-text-primary)' }}>{title}</h4>
-      <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-muted)' }}>{description}</p>
-    </div>
-  </button>
-);
-
-export const Dashboard: React.FC<DashboardProps> = ({searchQuery = '',onOpenManagedClients}) => {
-  const jobsQuery = useJobs(); const systemsQuery = useSystems();
+export const Dashboard: React.FC<DashboardProps> = ({searchQuery = '', onNavigate, onClearSearch}) => {
+  const jobsQuery = useJobs();
+  const systemsQuery = useSystems();
   const managedAgentsQuery = useManagedAgents();
-  const activityQuery=useManagedActivity();
-  const windowsRunning=(activityQuery.data||[]).reduce((sum,row)=>sum+Number(row.count),0);
-  const {data: jobs = []} = jobsQuery; const {data: systems = []} = systemsQuery;
-  const client = useQueryClient(); const [busy, setBusy] = useState(false);
+  const activityQuery = useManagedActivity();
+  const windowsRunning = (activityQuery.data || []).reduce((sum, row) => sum + Number(row.count), 0);
+  const {data: jobs = []} = jobsQuery;
+  const {data: systems = []} = systemsQuery;
+  const client = useQueryClient();
+  const [busy, setBusy] = useState<'jobs' | 'health' | null>(null);
   const runActions = async (kind: 'jobs' | 'health') => {
     if (busy) return;
-    setBusy(true); let completed = 0; const errors: string[] = [];
+    setBusy(kind);
+    let completed = 0;
+    const errors: string[] = [];
     const ids = kind === 'jobs' ? jobs.filter(job=>job.status === JobStatus.IDLE).map(job=>job.id) : systems.map(system=>system.id);
     try {
       for (const id of ids) {
-        try { if (kind === 'jobs') requireData(await API.runJob(id)); else requireData(await API.checkSystem(id)); completed++; }
-        catch (error) { errors.push(error instanceof Error ? error.message : 'Operation failed'); }
+        try {
+          if (kind === 'jobs') requireData(await API.runJob(id));
+          else requireData(await API.checkSystem(id));
+          completed++;
+        } catch (error) {
+          errors.push(error instanceof Error ? error.message : 'Operation failed');
+        }
       }
       if (errors.length) toast.error(`${completed} succeeded, ${errors.length} failed: ${errors[0]}`);
       else toast.success(`${completed} ${kind === 'jobs' ? 'jobs completed' : 'SSH connections verified'}`);
-    } finally { setBusy(false); await client.invalidateQueries({queryKey:kind === 'jobs' ? queryKeys.jobs : queryKeys.systems}); }
+    } finally {
+      await client.invalidateQueries({queryKey: kind === 'jobs' ? queryKeys.jobs : queryKeys.systems});
+      setBusy(null);
+    }
   };
   const activeJobs = jobs.filter(j => j.status === JobStatus.RUNNING).length;
   const failedJobs = jobs.filter(j => j.status === JobStatus.FAILED).length;
   const successfulJobs = jobs.filter(j => j.status === JobStatus.SUCCESS).length;
-  const totalJobs = jobs.length;
-
-  const avgSystemHealth = useMemo(() => {
-    if (systems.length === 0) return 0;
-    const total = systems.reduce((sum, s) => sum + s.health, 0);
-    return Math.round(total / systems.length);
-  }, [systems]);
-
-  const onlineSystems = systems.filter(s => s.status === 'online').length;
-
-  const storageData = useMemo(() => jobs.filter(job=>job.lastRun && job.size).map(job=> {
-    const match = /([0-9.]+)\s*(TB|GB|MB|KB|B)/i.exec(job.size || '');
-    const factors: Record<string, number> = {TB:1e6,GB:1e3,MB:1,KB:0.001,B:0.000001};
-    return {name:job.name,stored:match ? Number(match[1])*factors[match[2].toUpperCase()] : 0};
-  }), [jobs]);
-
-  const statusData = [
-    { name: 'Success', value: successfulJobs, color: 'var(--color-success)' },
-    { name: 'Failed', value: failedJobs, color: 'var(--color-error)' },
-    { name: 'Running', value: activeJobs, color: 'var(--color-accent-primary)' },
-    { name: 'Canceled', value: jobs.filter(j=>j.status===JobStatus.CANCELED).length, color: 'var(--color-text-muted)' },
-    { name: 'Idle', value: jobs.filter(j => j.status === JobStatus.IDLE).length, color: 'var(--color-text-muted)' },
-  ].filter(d => d.value > 0);
-
-  const completedJobs = successfulJobs + failedJobs;
-  const efficiency = completedJobs ? Math.round(successfulJobs / completedJobs * 100) : null;
+  const idle = jobs.filter(job => job.status === JobStatus.IDLE).length;
+  const online = systems.filter(system => system.status === 'online').length;
+  const offline = systems.filter(system => system.status === 'offline').length;
+  const health = systems.length ? Math.round(systems.reduce((sum, system) => sum + system.health, 0) / systems.length) : null;
+  const completed = successfulJobs + failedJobs;
+  const running = activeJobs + windowsRunning;
+  const stats = [
+    {
+      label: 'Backup jobs', value: jobsQuery.data ? jobs.length : '—', hint: jobsQuery.data && `${idle} idle SSH jobs`,
+      icon: Archive, tone: 'text-indigo-300 bg-indigo-400/10',
+    },
+    {
+      label: 'In progress', value: jobsQuery.data && activityQuery.data ? running : '—', hint: 'SSH + Windows',
+      icon: Activity, tone: 'text-sky-300 bg-sky-400/10',
+    },
+    {
+      label: 'Systems online', value: systemsQuery.data ? `${online}/${systems.length}` : '—',
+      icon: Server, tone: 'text-teal-300 bg-teal-400/10',
+      hint: offline && onNavigate
+        ? <><button className="inline-flex items-center gap-1 after:absolute after:inset-0 text-amber-300 hover:underline"
+            onClick={() => onNavigate('systems')}>{offline} offline <ArrowRight size={13}/></button><span className="hidden xl:inline"> · {health}% avg. health</span></>
+        : health !== null && `${health}% avg. health`,
+    },
+    {
+      label: 'Failed jobs', value: jobsQuery.data ? failedJobs : '—',
+      icon: CircleAlert, tone: failedJobs ? 'text-rose-300 bg-rose-400/10' : 'text-slate-400 bg-slate-400/10',
+      hint: jobsQuery.data && (failedJobs && onNavigate
+        ? <button className="inline-flex items-center gap-1 after:absolute after:inset-0 text-rose-300 hover:underline"
+            onClick={() => onNavigate('jobs', '', JobStatus.FAILED)}>Review failures <ArrowRight size={13} className="hidden min-[360px]:block"/></button>
+        : 'SSH jobs'),
+    },
+  ];
+  const breakdown = Object.values(JobStatus).map(status => ({
+    status, count: jobs.filter(job => job.status === status).length,
+  })).filter(row => row.count);
+  const search = searchQuery.trim().toLowerCase();
+  const matches = jobs.filter(job => job.name.toLowerCase().includes(search)).sort((a,b) => runTime(b) - runTime(a));
+  const largest = jobs.filter(job => job.lastRun && job.size)
+    .map(job => ({job, bytes: sizeInBytes(job)}))
+    .filter(row => row.bytes > 0).sort((a, b) => b.bytes - a.bytes).slice(0, 4);
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <QueryStatus pending={jobsQuery.isPending || systemsQuery.isPending} error={jobsQuery.error || systemsQuery.error} retry={() => { void jobsQuery.refetch(); void systemsQuery.refetch(); }} />
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard title="Saved SSH jobs" value={totalJobs.toString()} subtext={`${activeJobs} running`} icon={HardDrive} color="#6366f1" />
-        <StatCard title="Active operations" value={activityQuery.isError?'Unavailable':(activeJobs+windowsRunning).toString()} subtext="SSH and Windows clients" icon={Activity} color="#3b82f6" />
-        <StatCard title="System Health" value={systems.length > 0 ? `${avgSystemHealth}%` : 'N/A'} subtext={`${onlineSystems}/${systems.length} online`} icon={Server} color="#22c55e" />
-        <StatCard title="Failed Jobs" value={failedJobs.toString()} subtext={failedJobs > 0 ? 'Needs attention' : 'All good'} icon={AlertCircle} color="#ef4444" />
-      </div>
-
-      <QueryStatus pending={managedAgentsQuery.isPending} error={managedAgentsQuery.error} retry={()=>void managedAgentsQuery.refetch()}/>
-      {managedAgentsQuery.data&&<ManagedClientOverview agents={managedAgentsQuery.data} onOpen={onOpenManagedClients}/>}
-
-      <QueryStatus pending={activityQuery.isPending} error={activityQuery.error} retry={()=>void activityQuery.refetch()}/>
-      {(activeJobs+windowsRunning)>0&&<section className="card space-y-2" aria-label="Running operations"><h2 className="font-semibold">Running now</h2>{jobs.filter(j=>j.status===JobStatus.RUNNING).map(j=><p key={j.id}>{j.name} · {j.operation==='restore'?'Restore':'Backup'} · {j.tool}</p>)}{activityQuery.data?.map(row=><p key={row.operation}>Windows · Restic · {operationLabel(row.operation)} · {row.count} running</p>)}</section>}
-      {/* Charts Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Storage Chart */}
-        <div className="lg:col-span-2 card">
-          <h3 className="text-sm font-semibold mb-4" style={{ color: 'var(--color-text-primary)' }}>Latest Backup Sizes</h3>
-          <div className="h-64">
-            {storageData.length === 0 ? <p className="text-sm text-slate-500">Run a backup to see recorded backup sizes.</p> : <>
-            <ResponsiveContainer width="100%" height="100%" debounce={200}>
-              <AreaChart data={storageData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="colorStored" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="var(--color-accent-primary)" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="var(--color-accent-primary)" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <XAxis dataKey="name" stroke="var(--color-text-muted)" fontSize={11} tickLine={false} axisLine={false} />
-                <YAxis stroke="var(--color-text-muted)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => `${v} MB`} />
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" vertical={false} />
-                <RechartsTooltip contentStyle={{ backgroundColor: 'var(--color-bg-secondary)', borderRadius: '8px', border: '1px solid var(--color-border-default)' }} />
-                <Area type="monotone" dataKey="stored" stroke="var(--color-accent-primary)" strokeWidth={2} fillOpacity={1} fill="url(#colorStored)" />
-              </AreaChart>
-            </ResponsiveContainer></> }
+    <div className="space-y-5 animate-fade-in">
+      <QueryStatus pending={jobsQuery.isPending} error={jobsQuery.error} retry={() => void jobsQuery.refetch()} />
+      <QueryStatus pending={systemsQuery.isPending} error={systemsQuery.error} retry={() => void systemsQuery.refetch()} />
+      <QueryStatus pending={activityQuery.isPending} error={activityQuery.error} retry={() => void activityQuery.refetch()} />
+      {!search && <>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-2xl font-semibold tracking-tight">Backup overview</h2>
+            <p className="mt-1 text-sm text-slate-400">Monitor SSH jobs and Windows clients.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button title="Verify saved SSH connections" className="btn-secondary" onClick={() => runActions('health')} disabled={!!busy || !systems.length || systemsQuery.isError}>
+              {busy === 'health' ? <LoaderCircle className="animate-spin" size={17}/> : <Stethoscope size={17}/>}
+              {busy === 'health' ? 'Checking…' : 'Check Health'}
+            </button>
+            <button title={`Run all ${idle} idle SSH jobs`} className="btn-primary" onClick={() => runActions('jobs')} disabled={!!busy || !idle || jobsQuery.isError}>
+              {busy === 'jobs' ? <LoaderCircle className="animate-spin" size={16}/> : <Play size={16} fill="currentColor"/>}
+              {busy === 'jobs' ? 'Running…' : 'Run Idle Jobs'}
+            </button>
           </div>
         </div>
-
-        {/* Pie Chart */}
-        <div className="card flex flex-col">
-          <h3 className="text-sm font-semibold mb-4" style={{ color: 'var(--color-text-primary)' }}>SSH Job Status</h3>
-          <div className="flex-1 min-h-[200px] relative">
-            <ResponsiveContainer width="100%" height="100%" debounce={200}>
-              <PieChart>
-                <Pie data={statusData.length > 0 ? statusData : [{ name: 'No Jobs', value: 1, color: 'var(--color-border-default)' }]} cx="50%" cy="50%" innerRadius={55} outerRadius={75} paddingAngle={statusData.length > 1 ? 4 : 0} dataKey="value" cornerRadius={4}>
-                  {(statusData.length > 0 ? statusData : [{ name: 'No Jobs', value: 1, color: 'var(--color-border-default)' }]).map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} stroke="none" />
-                  ))}
-                </Pie>
-              </PieChart>
-            </ResponsiveContainer>
-            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-              <span className="text-xs" style={{ color: 'var(--color-text-muted)' }}>Efficiency</span>
-              <span className="text-xl font-bold" style={{ color: 'var(--color-text-primary)' }}>{efficiency === null ? '—' : `${efficiency}%`}</span>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+          {stats.map(({label, value, hint, icon: Icon, tone}) => (
+            <div className="card relative" key={label}>
+              <div className="flex items-center justify-between gap-1">
+                <h3 className="text-xs sm:text-sm font-medium text-slate-300">{label}</h3>
+                <span className={`hidden min-[460px]:grid md:hidden xl:grid place-items-center rounded-lg w-8 h-8 ${tone}`}><Icon size={18}/></span>
+              </div>
+              <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">{value}</p>
+              <p className="text-xs text-slate-400 mt-1">{hint}</p>
             </div>
-          </div>
-          <div className="grid grid-cols-2 gap-2 mt-3 pt-3" style={{ borderTop: '1px solid var(--color-border-subtle)' }}>
-            {statusData.map(item => (
-              <div key={item.name} className="flex items-center gap-2">
-                <div className="w-2 h-2 rounded-full" style={{ backgroundColor: item.color }} />
-                <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>{item.name}: {item.value}</span>
-              </div>
-            ))}
-          </div>
+          ))}
         </div>
-      </div>
+        {running > 0 && <section aria-label="Running operations" className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl bg-indigo-400/10 border border-indigo-400/20 px-4 py-3 text-sm">
+          <h2 className="flex items-center gap-2 font-semibold text-indigo-200"><Activity size={17}/> Running now</h2>
+          {jobs.filter(job => job.status === JobStatus.RUNNING).map(job => <p className="break-words min-w-0" key={job.id}>{job.name} · {job.operation === 'restore' ? 'Restore' : 'Backup'} · {job.tool}</p>)}
+          {activityQuery.data?.map(row => <p key={row.operation}>Windows · Restic · {operationLabel(row.operation)} · {row.count} running</p>)}
+        </section>}
+      </>}
 
-      {/* Quick Actions & Alerts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="card">
-          <div className="flex items-center gap-2 mb-4">
-            <Zap size={16} style={{ color: 'var(--color-warning)' }} />
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>Quick Actions</h3>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <QuickActionCard title="Run Idle Jobs" description="Run saved idle jobs now" icon={Play} color="#6366f1" disabled={busy || !jobs.some(job=>job.status === JobStatus.IDLE)} onClick={() => void runActions('jobs')} />
-            <QuickActionCard title="Check Health" description="Verify saved SSH connections" icon={Server} color="#22c55e" disabled={busy || !systems.length} onClick={() => void runActions('health')} />
-          </div>
+      {jobsQuery.data && (jobs.length > 0 || search ? (
+        <div className={search ? '' : 'grid xl:grid-cols-[1.8fr_1fr] gap-5'}>
+          <section className="card" aria-label="Recent jobs">
+            <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+              <h2 className="font-semibold" aria-live="polite">{search ? `${matches.length} matching job${matches.length === 1 ? '' : 's'}` : 'Recent jobs'}</h2>
+              {search ? <button onClick={onClearSearch} className="text-sm text-indigo-300 hover:underline">Back to overview</button>
+               : onNavigate && <button className="flex gap-1.5 items-center text-sm text-indigo-300 hover:underline" onClick={() => onNavigate('jobs')}>View all jobs <ArrowRight size={15}/></button>}
+            </div>
+            {!matches.length && <p className="py-8 text-center text-sm text-slate-400">No jobs match your search. Try a different job name.</p>}
+            <div className="divide-y divide-slate-700/60">
+              {matches.slice(0, search ? matches.length : 5).map(job => (
+                <button key={job.id} disabled={!onNavigate} onClick={() => onNavigate?.('jobs', job.name)}
+                  className="w-full py-3 flex items-center gap-3 text-left hover:bg-slate-800/70 group">
+                  <span className="hidden sm:grid place-items-center w-9 h-9 rounded-lg text-slate-400 bg-slate-800 group-hover:text-indigo-300">
+                    {job.operation === 'restore' ? <HardDrive size={17}/> : <Archive size={17}/>}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium" title={job.name}>{job.name}</span>
+                    <span className="block mt-1 text-xs text-slate-400">{job.tool} · {job.operation === 'restore' ? 'Restore' : 'Backup'}</span>
+                    <span className="block sm:hidden text-xs text-slate-400">{runTime(job) ? runDate.format(runTime(job)) : 'Never run'}{job.size && ` · ${job.size}`}</span>
+                  </span>
+                  <span className="hidden sm:block text-right text-xs text-slate-400">
+                    {runTime(job) ? runDate.format(runTime(job)) : 'Never run'}
+                    <span className="block mt-1">{job.size || '—'}</span>
+                  </span>
+                  <span className="sm:w-28 text-right">
+                    <span className="inline-flex items-center text-xs rounded-full font-medium gap-1.5 px-2.5 py-1" style={{color:colors[job.status],backgroundColor:colors[job.status]+'16'}}>
+                      <span className="w-1.5 h-1.5 rounded-full bg-current"/>{statusLabel(job.status)}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+          {!search && <section className="card" aria-label="Job status">
+            <h2 className="font-semibold">Job status</h2>
+            <div className="relative mx-auto w-[184px] my-3" aria-hidden>
+              <svg viewBox="0 0 184 184" className="-rotate-90" fill="none">
+                {breakdown.map(({status, count}, index) => {
+                  const start = breakdown.slice(0, index).reduce((sum, row) => sum + row.count, 0);
+                  const gap = breakdown.length === 1 ? 0 : Math.min(jobs.length / 120, count / 5);
+                  return <circle key={status} cx="92" cy="92" r="78" strokeWidth="18" stroke={colors[status]}
+                    pathLength={jobs.length} strokeDasharray={`${count - gap} ${jobs.length}`} strokeDashoffset={-start}/>;
+                })}
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center">
+                <span className="text-3xl font-semibold">{jobs.length}</span><span className="text-xs text-slate-400">SSH jobs</span>
+              </div>
+            </div>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+              {breakdown.map(({status, count}) => <div key={status} className="flex items-center gap-2">
+                <dt className="flex items-center gap-2 text-slate-300"><span className="w-2 h-2 rounded-full shrink-0" style={{backgroundColor:colors[status]}}/>{statusLabel(status)}</dt>
+                <dd className="ml-auto font-medium">{count}</dd>
+              </div>)}
+            </dl>
+            {!!completed && <p className="flex items-center gap-2 mt-5 pt-4 border-t border-slate-700/70 text-sm text-slate-300">
+              <CheckCircle2 size={17} className="text-teal-300 shrink-0"/>{Math.round(100*successfulJobs/completed)}% success rate · {successfulJobs} passed, {failedJobs} failed
+            </p>}
+          </section>}
         </div>
+      ) : <section className="card">
+        <h2 className="font-semibold">Set up your first SSH backup</h2>
+        <p className="text-sm text-slate-400 mt-1">Choose a source system and storage location, then create a backup job.</p>
+        {onNavigate && <div className="flex flex-wrap gap-3 mt-4">
+          <button className="btn-secondary" onClick={() => onNavigate('systems')}><Server size={16}/> Systems</button>
+          <button className="btn-secondary" onClick={() => onNavigate('locations')}><HardDrive size={16}/> Storage Locations</button>
+          <button className="btn-primary" onClick={() => onNavigate('jobs')}>Backup Jobs <ArrowRight size={16}/></button>
+        </div>}
+      </section>)}
 
-        <div className="card">
-          <div className="flex items-center gap-2 mb-4">
-            <AlertTriangle size={16} style={{ color: 'var(--color-warning)' }} />
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>Alerts</h3>
-          </div>
-          <div className="space-y-2">
-            {failedJobs > 0 && (
-              <div className="flex items-center gap-3 p-3 rounded-lg" style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
-                <AlertCircle size={16} style={{ color: 'var(--color-error)' }} />
-                <div>
-                  <p className="text-sm font-medium" style={{ color: 'var(--color-error)' }}>{failedJobs} Failed Job{failedJobs > 1 ? 's' : ''}</p>
-                  <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>Requires attention</p>
-                </div>
+      {!search && <>
+        <QueryStatus pending={managedAgentsQuery.isPending} error={managedAgentsQuery.error} retry={() => void managedAgentsQuery.refetch()}/>
+        <div className={largest.length && managedAgentsQuery.data ? 'grid xl:grid-cols-[1.8fr_1fr] gap-5 items-start' : ''}>
+          {managedAgentsQuery.data && <ManagedClientOverview agents={managedAgentsQuery.data} onOpen={onNavigate && (() => onNavigate('managed-clients'))}/>}
+          {!!largest.length && <section className="card">
+            <h2 className="font-semibold">Largest backups</h2>
+            <p className="text-xs text-slate-400 mt-1">Latest reported size per job</p>
+            {largest.map(({job, bytes}) => <div className="mt-4" key={job.id}>
+              <div className="flex justify-between gap-2 text-sm"><span className="truncate">{job.name}</span><span className="text-slate-300 shrink-0">{job.size}</span></div>
+              <div className="h-1.5 mt-2 rounded-full bg-slate-700">
+                <div className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-indigo-300" style={{width:`${100 * bytes / largest[0].bytes}%`}}/>
               </div>
-            )}
-            {systems.filter(s => s.status === 'offline').length > 0 && (
-              <div className="flex items-center gap-3 p-3 rounded-lg" style={{ backgroundColor: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.2)' }}>
-                <Server size={16} style={{ color: 'var(--color-warning)' }} />
-                <div>
-                  <p className="text-sm font-medium" style={{ color: 'var(--color-warning)' }}>{systems.filter(s => s.status === 'offline').length} System{systems.filter(s => s.status === 'offline').length > 1 ? 's' : ''} Offline</p>
-                  <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>Connection issues</p>
-                </div>
-              </div>
-            )}
-            {failedJobs === 0 && systems.filter(s => s.status === 'offline').length === 0 && (
-              <div className="flex items-center gap-3 p-3 rounded-lg" style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', border: '1px solid rgba(34, 197, 94, 0.2)' }}>
-                <CheckCircle2 size={16} style={{ color: 'var(--color-success)' }} />
-                <div>
-                  <p className="text-sm font-medium" style={{ color: 'var(--color-success)' }}>All Systems Nominal</p>
-                  <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>No issues detected</p>
-                </div>
-              </div>
-            )}
-          </div>
+            </div>)}
+          </section>}
         </div>
-      </div>
-
-      {/* Recent Activity */}
-      <div className="card">
-        <h3 className="text-sm font-semibold mb-4" style={{ color: 'var(--color-text-primary)' }}>Recent Activity</h3>
-        <div className="space-y-2">
-          {jobs.length === 0 ? (
-            <p className="text-center py-8" style={{ color: 'var(--color-text-muted)' }}>No backup jobs yet. Create your first job to get started.</p>
-          ) : (
-            jobs.filter(job=>job.name.toLowerCase().includes(searchQuery.toLowerCase())).slice(0, 5).map((job) => (
-              <div key={job.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-lg transition-colors" style={{ backgroundColor: 'var(--color-bg-tertiary)' }}>
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className={`w-2 h-2 shrink-0 rounded-full ${job.status === JobStatus.RUNNING ? 'animate-pulse' : ''}`}
-                    style={{ backgroundColor: job.status === JobStatus.SUCCESS ? 'var(--color-success)' : job.status === JobStatus.FAILED ? 'var(--color-error)' : job.status === JobStatus.RUNNING ? 'var(--color-info)' : 'var(--color-text-muted)' }} />
-                  <div>
-                    <p className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>{job.name}</p>
-                    <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>{job.tool} • {job.operation==='restore'?'Restore':'Backup'} • {job.operationAt || job.lastRun || 'Never run'}</p>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <p className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>{job.size || '0 B'}</p>
-                  <p className="text-xs capitalize" style={{ color: job.status === JobStatus.SUCCESS ? 'var(--color-success)' : job.status === JobStatus.FAILED ? 'var(--color-error)' : 'var(--color-text-muted)' }}>{job.status}</p>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
+      </>}
     </div>
   );
 };

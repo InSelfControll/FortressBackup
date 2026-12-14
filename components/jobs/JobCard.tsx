@@ -80,7 +80,7 @@ export const JobCard: React.FC<JobCardProps> = ({
     };
 
     return (
-        <div className="bg-slate-800 border border-slate-700 rounded-xl p-4 sm:p-5 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-4 hover:border-indigo-500/30 transition-all group">
+        <div className="card flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-4 hover:border-indigo-500/30 transition-all group">
             <div className="flex min-w-0 items-start sm:items-center gap-3 sm:gap-4 flex-1">
                 <div className="p-3 shrink-0 bg-slate-700/50 rounded-lg text-indigo-400 group-hover:bg-indigo-600/10 group-hover:text-indigo-300">
                     <Archive size={24} />
@@ -91,7 +91,7 @@ export const JobCard: React.FC<JobCardProps> = ({
                         {getStatusBadge(job.status)}
                         {getPriorityBadge(job.priority)}
                     </div>
-                    <div className="flex items-center gap-4 text-sm text-slate-500 flex-wrap">
+                    <div className="flex items-center gap-4 text-sm text-slate-400 flex-wrap">
                         <span className="flex items-center gap-1" title={TOOL_DESCRIPTIONS[job.tool]}><Settings2 size={12} /> {job.tool} · {job.operation==='restore'?'Restore':'Backup'}</span>
                         <span className="flex items-center gap-1"><Clock size={12} /> {job.scheduleEnabled ? parseCron(job.schedule) + ' UTC' : 'Manual runs'}</span>
                         {job.sourceId && <span className="flex items-center gap-1"><Server size={12} /> {systemName}</span>}
