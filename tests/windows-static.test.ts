@@ -122,7 +122,11 @@ test('release publication waits for validation and verifies bundled executables'
   const bundle = windowsWorkflow.jobs['package-windows'];
   expect(bundle.needs).toBe('build');
   expect(bundle.if).toBe("github.event_name == 'push'");
-  expect(windowsWorkflow.env.FORTRESS_VERSION).toContain("github.ref_name || 'v0.1.0-dev'");
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const buildScript = readFileSync(new URL('../agent/windows/build.ps1', import.meta.url), 'utf8');
+  expect(windowsWorkflow.env.FORTRESS_VERSION).toContain(`github.ref_name || 'v${version}-dev'`);
+  expect(buildScript).toContain(`$Version='v${version}-dev'`);
+  expect(step(release.jobs.publish, 'Publish verified release downloads').run).toContain('Fortress Backup ${GITHUB_REF_NAME}');
   expect(release.jobs.publish.needs).toEqual(['controller', 'windows']);
   const packaging = step(bundle, 'Assemble Windows x64 download');
   const packageScript = readFileSync(new URL('../agent/windows/package.ps1', import.meta.url), 'utf8');

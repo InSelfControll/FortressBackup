@@ -8,7 +8,7 @@ separate Restic download is needed.
 
 For a development build, open the **Windows backup agent** run in GitHub Actions.
 Download **fortress-installer-windows-x64** from Artifacts, extract the ZIP, and
-run **FortressBackup-Setup-v0.1.0-dev.exe**. The separate **fortress-agent-windows-amd64**
+run **FortressBackup-Setup-v0.1.1-dev.exe**. The separate **fortress-agent-windows-amd64**
 artifact contains only the application and agent binaries with their checksums.
 
 The installer adds the app to `C:\Program Files\FortressBackup`, the Start menu,
