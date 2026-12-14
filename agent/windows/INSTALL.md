@@ -120,9 +120,14 @@ Restored files go into a new folder under
 Use **Open restored folder** after completion, then copy recovered files to their
 final location. This protected folder requires administrator access. A failed
 restore can leave partial files there. The agent saves the last 64 KiB of the
-failed restore log in `C:\ProgramData\FortressBackup\last-restore-error.log`.
+failed restore log (excluding repetitive progress updates) in `C:\ProgramData\FortressBackup\last-restore-error.log`.
 Compare its job ID with the restore folder name. This diagnostic survives
 idle check-ins and is replaced on the next failed restore.
+
+**Files copied, verification skipped** means Restic reported all files and bytes
+copied but could not set creation times. Restic exits before verifying file
+contents in this case. The job stays failed. Check the affected entries in the
+local log and verify important files before relying on the copy.
 
 The dashboard offers the same controls under **Managed Clients → Browse backups
 and restore**. The laptop must be online and configured. Requests remain queued
