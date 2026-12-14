@@ -25,6 +25,7 @@ UninstallDisplayIcon={app}\FortressBackup.exe
 SetupIconFile={#BundleDir}\fortress.ico
 VersionInfoDescription=Fortress Backup Installer
 VersionInfoProductName=Fortress Backup
+AppMutex=Local\InSelfControll.FortressBackup.Window
 CloseApplications=yes
 RestartApplications=no
 SetupLogging=yes
@@ -33,16 +34,32 @@ SetupLogging=yes
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
-Source: "{#BundleDir}\*"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BundleDir}\*"; Excludes: "SHA256SUMS"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BundleDir}\SHA256SUMS"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: VerifyInstalledFiles
 
 [Icons]
 Name: "{commonprograms}\Fortress Backup"; Filename: "{app}\FortressBackup.exe"; WorkingDir: "{app}"; AppUserModelID: "InSelfControll.FortressBackup"
 Name: "{commondesktop}\Fortress Backup"; Filename: "{app}\FortressBackup.exe"; WorkingDir: "{app}"; AppUserModelID: "InSelfControll.FortressBackup"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\FortressBackup.exe"; Description: "Open Fortress Backup to configure this laptop"; Flags: postinstall nowait skipifsilent runascurrentuser
+Filename: "{app}\FortressBackup.exe"; Description: "Open Fortress Backup {#AppVersion} to finish setup"; Flags: postinstall nowait skipifsilent runascurrentuser
 
 [Code]
+procedure VerifyInstalledFiles;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+  Name: String;
+begin
+  if not LoadStringsFromFile(ExpandConstant('{app}\SHA256SUMS'), Lines) then
+    RaiseException('Cannot read the Fortress Backup checksums.');
+  for I := 0 to GetArrayLength(Lines) - 1 do begin
+    Name := Copy(Lines[I], 67, Length(Lines[I]));
+    if CompareText(GetSHA256OfFile(ExpandConstant('{app}\') + Name), Copy(Lines[I], 1, 64)) <> 0 then
+      RaiseException('Could not update ' + Name + '. Close Fortress Backup and run Setup again.');
+  end;
+end;
+
 function InitializeUninstall(): Boolean;
 var
   ExitCode: Integer;

@@ -124,7 +124,7 @@ test('release publication waits for validation and verifies bundled executables'
   expect(bundle.if).toBe("github.event_name == 'push'");
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   const buildScript = readFileSync(new URL('../agent/windows/build.ps1', import.meta.url), 'utf8');
-  expect(windowsWorkflow.env.FORTRESS_VERSION).toContain(`github.ref_name || 'v${version}-dev'`);
+  expect(windowsWorkflow.env.FORTRESS_VERSION).toContain(`github.ref_name || format('v${version}-dev.{0}', github.run_number)`);
   expect(buildScript).toContain(`$Version='v${version}-dev'`);
   expect(step(release.jobs.publish, 'Publish verified release downloads').run).toContain('Fortress Backup ${GITHUB_REF_NAME}');
   expect(release.jobs.publish.needs).toEqual(['controller', 'windows']);

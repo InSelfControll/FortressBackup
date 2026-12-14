@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$InstallerPath,[switch]$RequireSigned)
+param([Parameter(Mandatory)][string]$InstallerPath,[string]$PreviousInstallerPath,[switch]$RequireSigned)
 $ErrorActionPreference='Stop'
 $InstallerPath=(Resolve-Path -LiteralPath $InstallerPath).Path
 $appRoot=Join-Path $env:ProgramFiles 'FortressBackup'
@@ -17,7 +17,9 @@ function Invoke-TestInstaller([string]$Path,[string]$LogName){
 if((Test-Path -LiteralPath $appRoot) -or (Test-Path -LiteralPath $dataRoot)){throw 'Installer lifecycle test requires a clean Windows runner'}
 try {
     # Installation must work offline, without configuring/enrolling an agent.
-    Invoke-TestInstaller $InstallerPath 'fortress-install.log'
+    $initial=if($PreviousInstallerPath){$PreviousInstallerPath}else{$InstallerPath}
+    Invoke-TestInstaller $initial 'fortress-install.log'
+    $oldVersion=(Get-ItemProperty -LiteralPath $registration).DisplayVersion
     foreach($name in @('FortressBackup.exe','fortress-agent.exe','restic.exe','rclone.exe','RCLONE-LICENSE.txt','setup.ps1','setup-ui.ps1','recovery-ui.ps1','provision.ps1','install-task.ps1','uninstall-task.ps1','SHA256SUMS','unins000.exe','fortress.ico','LUCIDE-LICENSE.txt')){
         if(!(Test-Path -LiteralPath (Join-Path $appRoot $name))){throw "Installer omitted $name"}
     }
@@ -99,10 +101,19 @@ try {
     Register-ScheduledTask -TaskName FortressBackup-Windows -Action $action -Principal $principal | Out-Null
     $beforeTask=Export-ScheduledTask -TaskName FortressBackup-Windows
     Invoke-TestInstaller $InstallerPath 'fortress-upgrade.log'
+    $expected=[IO.Path]::GetFileNameWithoutExtension($InstallerPath) -replace '^FortressBackup-Setup-v',''
+    if($PreviousInstallerPath -and $expected -eq $oldVersion){throw 'Upgrade fixture did not use distinct versions'}
+    if((Get-ItemProperty -LiteralPath $registration).DisplayVersion -ne $expected){throw 'Windows still lists the old app version'}
+    $target=$shell.CreateShortcut($shortcut).TargetPath
+    if($target -ine (Join-Path $appRoot 'FortressBackup.exe')){throw 'Upgrade left an obsolete Start menu shortcut'}
+    foreach($path in @($target,(Join-Path $appRoot 'fortress-agent.exe'))){
+        if([Diagnostics.FileVersionInfo]::GetVersionInfo($path).ProductVersion -ne $expected){throw "Upgrade did not replace $path"}
+    }
     if($before -ne (Get-FileHash -LiteralPath $configPath -Algorithm SHA256).Hash -or $beforeKey -ne (Get-FileHash -LiteralPath $credentials.sftpKeyFile -Algorithm SHA256).Hash){throw 'Upgrade changed saved configuration or storage credentials'}
     if($beforeTask -ne (Export-ScheduledTask -TaskName FortressBackup-Windows)){throw 'Upgrade changed the configured agent task'}
     $window=New-SetupWindow -SetupRoot $appRoot
     try {
+        if($window.Controls.Find('appVersion',$true)[0].Text -ne ('App v'+$expected) -or $window.Controls.Find('agentVersion',$true)[0].Text -ne ('Agent v'+$oldVersion)){throw 'Sidebar did not distinguish the upgraded app from the existing scheduled agent'}
         if($window.Controls.Find('controller',$true)[0].Text -ne $config.controllerUrl -or $window.Controls.Find('clientId',$true)[0].Text -ne $config.agentId -or $window.Controls.Find('token',$true)[0].Text -ne ''){throw 'Reopening the app did not load saved enrollment'}
         if($window.Controls.Find('folders',$true)[0].Items.Count -ne 1 -or $window.Controls.Find('folders',$true)[0].Items[0] -ne $env:RUNNER_TEMP){throw 'Reopening the app did not load saved folders'}
         if(!$window.Controls.Find('token',$true)[0].UseSystemPasswordChar){throw 'Saved token is visible'}

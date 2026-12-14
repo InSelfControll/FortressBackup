@@ -105,6 +105,15 @@ function Get-FortressErrorMessage($Record){
     return $message.Substring(0,[Math]::Min(1600,$message.Length))
 }
 
+function Get-FortressVersion([string]$Path){
+    try{
+        $version=[Diagnostics.FileVersionInfo]::GetVersionInfo($Path).ProductVersion
+        if($version){return "v$version"}
+    }catch [IO.FileNotFoundException]{return 'not installed'}
+    catch{}
+    return 'unknown'
+}
+
 function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
     # PS 5.1 event closures do not retain script-scoped function lookup.
     $startOperation=${function:Start-SetupOperation}
@@ -163,6 +172,21 @@ function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
     $connectionState=New-FortressControl $null Label connectionState 'Not connected'
     $connectionState.ForeColor=[Drawing.ColorTranslator]::FromHtml('#C7D2FE');$connectionState.Margin=New-Object Windows.Forms.Padding(0)
     $device.Controls.Add($connectionState,0,1);$state.ConnectionLabel=$connectionState
+    # The scheduled task uses the protected ProgramData copy, which can lag behind the app.
+    $appVersion=New-FortressControl $null Label appVersion ('App '+(Get-FortressVersion (Join-Path $SetupRoot 'FortressBackup.exe')))
+    $agentVersion=New-FortressControl $null Label agentVersion
+    $getVersion=${function:Get-FortressVersion}
+    $refreshAgentVersion={
+        $agentVersion.Text='Agent '+(& $getVersion (Join-Path $env:ProgramData 'FortressBackup\fortress-agent.exe'))
+    }.GetNewClosure()
+    & $refreshAgentVersion
+    foreach($label in @($appVersion,$agentVersion)){
+        $label.Font=New-Object Drawing.Font('Segoe UI',9)
+        $label.ForeColor=[Drawing.ColorTranslator]::FromHtml('#C7D2FE')
+        $label.Margin=New-Object Windows.Forms.Padding(0,4,0,0)
+    }
+    $device.Controls.Add($appVersion,0,2)
+    $device.Controls.Add($agentVersion,0,3)
     $hint=New-FortressControl $null Label backgroundHint 'Closing this window keeps scheduled backups running.'
     $hint.ForeColor=[Drawing.ColorTranslator]::FromHtml('#B8C5DE');$hint.Margin=New-Object Windows.Forms.Padding(4,16,4,16);$sidebar.Controls.Add($hint,0,5)
     $close=New-FortressButton $null close 'Close app' nav
@@ -418,6 +442,7 @@ function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
             $connect.Enabled=$true;$controller.Enabled=$true;$id.Enabled=$true;$token.Enabled=$true;$folders.Enabled=$true
             $add.Enabled=!!$state.Profile;$remove.Enabled=$folders.SelectedIndex -ge 0
             & $updateFolders
+            & $refreshAgentVersion
             if($state.RecoveryRefresh){ & $state.RecoveryRefresh $true }
         }
     }.GetNewClosure())
