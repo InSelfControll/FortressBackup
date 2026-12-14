@@ -301,7 +301,14 @@ func managedOnce(ctx context.Context, c Config, preflight bool) error {
 		if poll.Job.Operation == "restore" {
 			// The next scheduled check-in replaces agent.log. Keep one bounded
 			// diagnostic in the same protected directory, never in the report.
-			saveRestoreFailure(filepath.Dir(c.AgentTokenFile), poll.Job.ID)
+			count := saveRestoreFailure(filepath.Dir(c.AgentTokenFile), poll.Job.ID)
+			if count > 0 && strings.HasSuffix(result.Error(), ": exit status 1") && !strings.ContainsAny(result.Error(), "\r\n") {
+				noun := "items"
+				if count == 1 {
+					noun = "item"
+				}
+				message = fmt.Sprintf("Files copied, verification skipped. Windows could not set creation times for %d %s.", count, noun)
+			}
 		}
 	}
 	if stopped.Load() {

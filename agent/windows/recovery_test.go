@@ -82,6 +82,22 @@ func TestLastRestoreFailureSurvivesCheckIn(t *testing.T) {
 	}
 }
 
+func TestRestoreDiagnosticMatchesJob(t *testing.T) {
+	root := t.TempDir()
+	const log = `2026-01-01T00:00:00Z Running operation: restore job: example
+{"message_type":"error","error":{"message":"error restoring creation time for: example"},"during":"restore"}
+{"message_type":"summary","total_files":2,"files_restored":2,"total_bytes":12,"bytes_restored":12}
+{"message_type":"exit_error","code":1,"message":"Fatal: There were 1 errors"}
+restore failed; partial files remain in example: exit status 1
+`
+	if err := os.WriteFile(filepath.Join(root, "agent.log"), []byte(log), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if saveRestoreFailure(root, "example") != 1 || saveRestoreFailure(root, "different") != 0 {
+		t.Fatal("restore timestamp diagnostic must match the current job")
+	}
+}
+
 func TestManagedRecoveryRoundTrip(t *testing.T) {
 	restic := os.Getenv("FORTRESS_TEST_RESTIC")
 	if restic == "" {

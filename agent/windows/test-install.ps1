@@ -129,7 +129,8 @@ try {
             }
             $conflictSent=$false
             $snapshotId='a'*64
-            foreach($operation in @('snapshots','files','restore','backup')){
+            $restoredOnce=$false
+            foreach($operation in @('snapshots','files','restore','restore','backup')){
                 $jobId=[guid]::NewGuid().ToString()
                 $round=0
                 foreach($route in $(if($operation -in @('backup','restore')){@('request','result','result')}else{@('request','result')})){
@@ -177,6 +178,10 @@ try {
                             $done=if($round -eq 2){3}else{7}
                             [IO.File]::WriteAllText($sizeFile,(@{jobId=$jobId;restored=$done;total=7} | ConvertTo-Json))
                             if($round -eq 2){$response=@{id=$jobId;state='running';operation='restore'}}
+                            elseif($restoredOnce){
+                                [void][IO.Directory]::CreateDirectory($data.restorePath)
+                                $response=@{id=$jobId;state='failed';operation='restore';message='Files copied, verification skipped. Windows could not set creation times for 3 items.'}
+                            }else{$restoredOnce=$true}
                         }
                         if($operation -eq 'backup' -and $round -eq 2){$response=@{id=$jobId;state='running';operation='backup';progress=@{percentDone=0.42;bytesDone=42;totalBytes=100;filesDone=2;totalFiles=5;updatedAt=[datetime]::UtcNow.ToString('o')}}}
                     }
@@ -330,6 +335,11 @@ try {
         Assert-TestLayout $window
         Wait-RecoveryUI {$recovery.Controls.Find('status',$true)[0].Text -like 'Restored to:*' -and $recovery.Controls.Find('open',$true)[0].Enabled}
         if(!$recovery.Controls.Find('progressText',$true)[0].Visible -or $recovery.Controls.Find('progressText',$true)[0].Text -ne 'Restored: 7 B'){throw 'Final restore size missing'}
+        $recovery.Controls.Find('restore',$true)[0].PerformClick()
+        Wait-RecoveryUI {$recovery.Controls.Find('activity',$true)[0].Text -eq 'Files copied, verification skipped' -and $recovery.Controls.Find('open',$true)[0].Enabled}
+        if($recovery.Controls.Find('progressText',$true)[0].Text -ne 'Copied: 7 B (unverified)' -or $recovery.Controls.Find('status',$true)[0].Text -notlike '*3 items*'){throw 'Unverified copy was not explained'}
+        Save-TestWindow $window 'fortress-restore-warning.png'
+        Assert-TestLayout $window
         $window.Controls.Find('deviceSettings',$true)[0].PerformClick()
         if($recovery.Visible){throw 'Configuration did not return in the same window'}
         $window.Controls.Find('backupNow',$true)[0].PerformClick()

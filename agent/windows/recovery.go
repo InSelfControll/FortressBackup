@@ -222,20 +222,18 @@ func (size recoverySize) save(c Config) {
 	}
 }
 
-func saveRestoreFailure(root, jobID string) {
+func saveRestoreFailure(root, jobID string) int {
 	log, err := os.Open(filepath.Join(root, "agent.log"))
 	if err != nil {
-		return
+		return 0
 	}
 	defer log.Close()
-	info, err := log.Stat()
-	if err != nil {
-		return
+	tail, timestamps := restoreDiagnostic(log)
+	_ = writePrivateFile(filepath.Join(root, "last-restore-error.log"), append([]byte("Restore job "+jobID+"\r\n"), tail...))
+	if !bytes.Contains(tail, []byte("Running operation: restore job: "+jobID+"\n")) {
+		return 0
 	}
-	tail, err := io.ReadAll(io.NewSectionReader(log, max(0, info.Size()-(64<<10)), 64<<10))
-	if err == nil {
-		_ = writePrivateFile(filepath.Join(root, "last-restore-error.log"), append([]byte("Restore job "+jobID+"\r\n"), tail...))
-	}
+	return timestamps
 }
 
 func executeManaged(ctx context.Context, c Config, job lease, updates ...func(backupProgress)) (any, error) {

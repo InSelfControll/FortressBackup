@@ -311,6 +311,21 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
                 if($r.Job.state -eq 'failed'){
                     if($isRestore){
                         $log=Join-Path $env:ProgramData 'FortressBackup\last-restore-error.log'
+                        if($r.Job.message -match '^Files copied, verification skipped\. (Windows could not set creation times for [1-9][0-9]* items?\.)$'){
+                            $activity.Text='Files copied, verification skipped'
+                            $status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#92400E');$status.ScrollBars='Vertical'
+                            $status.Text=$Matches[1]+" Check files before using them. See $log"
+                            if($size -and $size.total -gt 0 -and $size.restored -eq $size.total){
+                                $progressText.Text='Copied: '+(& $formatBytes $size.restored)+' (unverified)'
+                                $progressText.Visible=$true
+                            }
+                            $jobId=[guid]::Empty
+                            if([guid]::TryParseExact([string]$r.Job.id,'D',[ref]$jobId)){
+                                $target=Join-Path $env:ProgramData ('FortressBackup\restores\'+$jobId)
+                                if(Test-Path -LiteralPath $target -PathType Container){$r.RestorePath=$target}
+                            }
+                            return
+                        }
                         if((Get-Content -LiteralPath $log -TotalCount 1 -ErrorAction SilentlyContinue) -eq ('Restore job '+$r.Job.id)){
                             throw "Restore failed. Files may be incomplete. See $log for details."
                         }
