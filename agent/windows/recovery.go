@@ -33,6 +33,9 @@ type savedSnapshot struct {
 	Hostname string   `json:"hostname"`
 	Paths    []string `json:"paths"`
 	Tags     []string `json:"tags,omitempty"`
+	Summary  *struct {
+		Bytes *uint64 `json:"total_bytes_processed"`
+	} `json:"summary,omitempty"`
 }
 type savedFile struct {
 	Path string  `json:"path"`
@@ -201,6 +204,40 @@ func lockOperations(c Config) (func(), error) {
 	}
 	return func() { syscall.CloseHandle(handle) }, nil
 }
+
+// Keep numeric measurements local so installed controllers that strip extra
+// result fields still work. The UI only reads data for its own job ID.
+type recoverySize struct {
+	JobID     string            `json:"jobId"`
+	Snapshots map[string]uint64 `json:"snapshots,omitempty"`
+	Restored  uint64            `json:"restored"`
+	Total     uint64            `json:"total"`
+}
+
+func (size recoverySize) save(c Config) {
+	data, err := json.Marshal(size)
+	if err == nil {
+		// An unavailable progress display must never interrupt a restore.
+		_ = writePrivateFile(filepath.Join(filepath.Dir(c.AgentTokenFile), "recovery-size.json"), data)
+	}
+}
+
+func saveRestoreFailure(root, jobID string) {
+	log, err := os.Open(filepath.Join(root, "agent.log"))
+	if err != nil {
+		return
+	}
+	defer log.Close()
+	info, err := log.Stat()
+	if err != nil {
+		return
+	}
+	tail, err := io.ReadAll(io.NewSectionReader(log, max(0, info.Size()-(64<<10)), 64<<10))
+	if err == nil {
+		_ = writePrivateFile(filepath.Join(root, "last-restore-error.log"), append([]byte("Restore job "+jobID+"\r\n"), tail...))
+	}
+}
+
 func executeManaged(ctx context.Context, c Config, job lease, updates ...func(backupProgress)) (any, error) {
 	if job.Request.AllDevices && (c.RepositoryJobID == "" || c.RepositoryJobID != job.Request.RepositoryJobID || c.Repository != job.Request.Repository) {
 		return nil, errors.New("repository assignment changed; Save and connect before recovery")
@@ -217,8 +254,12 @@ func executeManaged(ctx context.Context, c Config, job lease, updates ...func(ba
 			return nil, err
 		}
 		page := make([]savedSnapshot, 0)
+		sizes := recoverySize{JobID: job.ID, Snapshots: make(map[string]uint64)}
 		for index := job.Request.Offset; index < len(all) && len(page) < 200; index++ {
-			candidate := append(page, all[index])
+			snapshot := all[index]
+			summary := snapshot.Summary
+			snapshot.Summary = nil
+			candidate := append(page, snapshot)
 			data, _ := json.Marshal(candidate)
 			if len(data) > 48000 {
 				if len(page) == 0 {
@@ -227,7 +268,11 @@ func executeManaged(ctx context.Context, c Config, job lease, updates ...func(ba
 				break
 			}
 			page = candidate
+			if summary != nil && summary.Bytes != nil && *summary.Bytes <= 1<<53-1 {
+				sizes.Snapshots[snapshot.ID] = *summary.Bytes
+			}
 		}
+		sizes.save(c)
 		return map[string]any{"snapshots": page, "offset": job.Request.Offset, "hasMore": job.Request.Offset+len(page) < len(all)}, nil
 	}
 	if err := snapshotFor(ctx, c, job.Request.SnapshotID, job.Request.AllDevices); err != nil {
@@ -281,7 +326,10 @@ func executeManaged(ctx context.Context, c Config, job lease, updates ...func(ba
 	for _, item := range job.Request.Paths {
 		args = append(args, "--include", literalInclude(item))
 	}
-	if err := runRestic(ctx, c, args, os.Stdout); err != nil {
+	output := &progressOutput{writer: os.Stdout, restore: true, publish: func(p backupProgress) {
+		recoverySize{JobID: job.ID, Restored: p.BytesDone, Total: p.TotalBytes}.save(c)
+	}}
+	if err := runRestic(ctx, c, args, output); err != nil {
 		return nil, fmt.Errorf("restore failed; partial files remain in %s: %w", target, err)
 	}
 	return map[string]any{"snapshotId": job.Request.SnapshotID, "restorePath": target}, nil

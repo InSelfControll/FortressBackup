@@ -36,13 +36,26 @@ function Format-FortressBytes([long]$Bytes){
     return '{0:0.#} {1}' -f $value,$units[$index]
 }
 
+function Get-FortressRecoverySize([string]$JobId){
+    if(!$JobId){return}
+    $file=Join-Path $env:ProgramData 'FortressBackup\recovery-size.json'
+    try{
+        $data=[IO.File]::ReadAllText($file) | ConvertFrom-Json
+        if($data.jobId -eq $JobId){return $data}
+    }catch{
+        # Older agents do not write local measurements. Never reuse a previous job.
+        return
+    }
+}
+
 function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
     $formatBytes=${function:Format-FortressBytes}
+    $readSize=${function:Get-FortressRecoverySize}
     $invokeAPI=${function:Invoke-RecoveryAPI}
     $errorMessage=${function:Get-FortressErrorMessage}
     $panel=New-FortressControl $Content Panel recovery
     $panel.Dock='Fill';$panel.Visible=$false;$panel.Margin=New-Object Windows.Forms.Padding(0)
-    $r=@{Worker=$null;Pending=$null;Job=$null;Operation='';Request=$null;Offset=0;More=$false;Directory='/';Snapshot='';AllDevices=$true;Selected=(New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal));NextPoll=[datetime]::MinValue;RestorePath=''}
+    $r=@{Worker=$null;Pending=$null;Job=$null;Operation='';Request=$null;Offset=0;More=$false;Directory='/';Snapshot='';AllDevices=$true;SnapshotBytes=$null;SelectedBytes=$null;Selected=(New-Object 'Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal));NextPoll=[datetime]::MinValue;RestorePath=''}
     $panel.Tag=$r
     $scroll=New-FortressControl $panel Panel recoveryScroll
     $scroll.Dock='Fill';$scroll.AutoScroll=$true
@@ -146,7 +159,20 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
         $selection.Visible=!!$r.Snapshot -or $r.More
         $restoreActions.Visible=!!$r.Snapshot
         $clear.Visible=$r.Selected.Count -gt 0;$selected.Visible=!!$r.Snapshot
-        $selected.Text=if($r.Selected.Count -gt 100){"$($r.Selected.Count) selected. Reduce to 100 to restore."}else{"$($r.Selected.Count) selected"}
+        $r.SelectedBytes=$null
+        if($r.Selected.Count -gt 100){
+            $selected.Text='Select up to 100 items'
+        }elseif($r.Selected.Count){
+            $r.SelectedBytes=[long]0
+            foreach($entry in $r.Selected.Values){
+                if($entry.type -ne 'file' -or $null -eq $entry.size){$r.SelectedBytes=$null;break}
+                $r.SelectedBytes+=[long]$entry.size
+            }
+            $estimate=if($null -ne $r.SelectedBytes){& $formatBytes $r.SelectedBytes}else{'Size pending'}
+            $selected.Text="$($r.Selected.Count) selected  |  $estimate"
+        }else{
+            $selected.Text=if($null -ne $r.SnapshotBytes){'Entire backup  |  '+(& $formatBytes $r.SnapshotBytes)}else{'Size calculated during restore'}
+        }
         $empty.Visible=$entries.Items.Count -eq 0
         $entries.Visible=$entries.Items.Count -gt 0
         if($empty.Visible){$empty.BringToFront()}
@@ -157,6 +183,7 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
         if($SetupState.Worker -or $r.Worker -or ($r.Job -and $r.Job.state -in @('pending','running'))){return}
         if($operation -in @('snapshots','files','restore')){$request.allDevices=$r.AllDevices}
         $r.Operation=$operation;$r.Request=$request;$r.Job=$null;$r.RestorePath=''
+        $progressText.Visible=$false;$backupProgress.Visible=$false
         $activity.Text=switch($operation){'snapshots'{'Loading backups'} 'files'{'Loading files'} 'backup'{'Backing up this device'} 'restore'{'Restoring files'}}
         $status.ScrollBars='None';$status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#334155')
         if($operation -in @('snapshots','files')){$empty.Text=$activity.Text+'...'}
@@ -170,7 +197,7 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
         & $start 'files' @{snapshotId=$r.Snapshot;directory=$path;offset=0}
     }.GetNewClosure()
     $resetSnapshots={
-        $r.Snapshot='';$r.Selected.Clear();$r.Offset=0;$r.More=$false
+        $r.Snapshot='';$r.SnapshotBytes=$null;$r.Selected.Clear();$r.Offset=0;$r.More=$false
         $versions.Items.Clear();$entries.Items.Clear()
     }.GetNewClosure()
     $SetupState.ResetSnapshots=$resetSnapshots
@@ -188,12 +215,12 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
     }.GetNewClosure())
     $backup.Add_Click({ & $start 'backup' @{} }.GetNewClosure())
     $versions.Add_SelectionChangeCommitted({
-        if($versions.SelectedItem){$r.Snapshot=$versions.SelectedItem.Id;$r.Selected.Clear(); & $browse '/'}
+        if($versions.SelectedItem){$r.Snapshot=$versions.SelectedItem.Id;$r.SnapshotBytes=$versions.SelectedItem.Bytes;$r.Selected.Clear(); & $browse '/'}
     }.GetNewClosure())
     $entries.Add_ItemChecked({param($sender,$event)
         $item=$event.Item
         if(!$item.Tag){return}
-        if($item.Checked){[void]$r.Selected.Add($item.Tag.path)}else{[void]$r.Selected.Remove($item.Tag.path)}
+        if($item.Checked){$r.Selected[[string]$item.Tag.path]=$item.Tag}else{[void]$r.Selected.Remove($item.Tag.path)}
         & $setEnabled (!$r.Worker)
     }.GetNewClosure())
     $entries.Add_SelectedIndexChanged({ & $setEnabled (!$r.Worker) }.GetNewClosure())
@@ -212,7 +239,7 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
         else{ & $start 'snapshots' @{offset=$r.Offset}}
     }.GetNewClosure())
     $clear.Add_Click({$r.Selected.Clear();foreach($item in $entries.Items){$item.Checked=$false}; & $setEnabled $true}.GetNewClosure())
-    $restore.Add_Click({if($r.Selected.Count -gt 0 -and $r.Selected.Count -le 100){ & $start 'restore' @{snapshotId=$r.Snapshot;paths=@($r.Selected)}}}.GetNewClosure())
+    $restore.Add_Click({if($r.Selected.Count -gt 0 -and $r.Selected.Count -le 100){ & $start 'restore' @{snapshotId=$r.Snapshot;paths=@($r.Selected.Keys)}}}.GetNewClosure())
     $all.Add_Click({
         if(!$r.Snapshot){return}
         $message="Restore all files from $($versions.SelectedItem.Label)?`n`nThis includes unchecked files and folders. The copy will use space on this device. Original files stay in place."
@@ -236,9 +263,31 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
                 $status.ScrollBars='None';$status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#334155')
                 $SetupState.ConnectionLabel.Text='Connected';$SetupState.ConnectionLabel.ForeColor=[Drawing.ColorTranslator]::FromHtml('#86EFAC')
                 $activity.Text=if($r.Job.state -eq 'pending'){'Waiting for the device'}elseif($r.Job.state -eq 'running'){switch($r.Operation){'backup'{'Backup in progress'} 'restore'{'Restoring files'} default{'Loading saved backups'}}}else{'Ready'}
-                $showProgress=$r.Operation -eq 'backup' -and $r.Job.state -in @('pending','running')
+                $isRestore=$r.Operation -eq 'restore'
+                $showProgress=$r.Operation -in @('backup','restore') -and $r.Job.state -in @('pending','running')
                 $backupProgress.Visible=$showProgress;$progressText.Visible=$showProgress
-                if($showProgress){
+                if($isRestore){
+                    $size=& $readSize $r.Job.id
+                    $total=if($null -ne $size){$size.total}elseif($r.Request.paths){$r.SelectedBytes}else{$r.SnapshotBytes}
+                    $backupProgress.AccessibleName='Restore progress'
+                    $progressText.AccessibleName='Restore size'
+                    if($showProgress){
+                        if($size -and $size.total -gt 0){
+                            $backupProgress.Style='Blocks'
+                            $backupProgress.Value=[Math]::Min(1000,[int](1000.0*$size.restored/$size.total))
+                            $progressText.Text=(& $formatBytes $size.restored)+' of '+(& $formatBytes $size.total)+' restored'
+                            if($size.restored -eq $size.total){$progressText.Text+='  |  Verifying...'}
+                        }else{
+                            $backupProgress.Style='Marquee'
+                            $progressText.Text=if($null -ne $total){'Restore size: '+(& $formatBytes $total)}else{'Calculating restore size...'}
+                        }
+                    }elseif($r.Job.state -eq 'success' -and $null -ne $total){
+                        $progressText.Text=if($size -and $size.restored -eq $size.total){'Restored: '+(& $formatBytes $size.restored)}else{'Restore size: '+(& $formatBytes $total)}
+                        $progressText.Visible=$true
+                    }
+                }elseif($showProgress){
+                    $backupProgress.AccessibleName='Backup progress'
+                    $progressText.AccessibleName='Backup progress details'
                     $p=$r.Job.progress
                     if($p -and $p.totalBytes -gt 0){
                         $backupProgress.Style='Blocks';$backupProgress.Value=[Math]::Min(999,[int]($p.percentDone*1000))
@@ -258,13 +307,26 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
                     $status.Text='Operation canceled. Original files are preserved.'
                     $empty.Text='Refresh snapshots to browse saved files.'
                 }
-                if($r.Job.state -eq 'failed'){throw [string]$r.Job.message}
+                if($r.Job.state -eq 'failed'){
+                    if($isRestore){
+                        $log=Join-Path $env:ProgramData 'FortressBackup\last-restore-error.log'
+                        if((Get-Content -LiteralPath $log -TotalCount 1 -ErrorAction SilentlyContinue) -eq ('Restore job '+$r.Job.id)){
+                            throw "Restore failed. Files may be incomplete. See $log for details."
+                        }
+                    }
+                    throw [string]$r.Job.message
+                }
                 if($r.Job.state -eq 'success'){
                     $activity.Text='Ready';$data=$r.Job.result
                     if($r.Operation -eq 'snapshots'){
                         if(!$data -or !$data.PSObject.Properties['snapshots']){throw 'Update the app, then Save and connect to enable browsing.'}
+                        $sizes=& $readSize $r.Job.id
                         foreach($s in @($data.snapshots)){
-                            [void]$versions.Items.Add([pscustomobject]@{Id=$s.id;Label=([datetime]$s.time).ToLocalTime().ToString('f')+'   |   '+$s.hostname+'   |   '+$s.id.Substring(0,8)})
+                            $bytes=$null
+                            if($sizes -and $sizes.snapshots){$bytes=$sizes.snapshots.($s.id)}
+                            $label=([datetime]$s.time).ToLocalTime().ToString('f')+'   |   '+$s.hostname+'   |   '+$s.id.Substring(0,8)
+                            if($null -ne $bytes){$label=(& $formatBytes $bytes)+'   |   '+$label}
+                            [void]$versions.Items.Add([pscustomobject]@{Id=$s.id;Label=$label;Bytes=$bytes})
                         }
                         $r.Offset=$versions.Items.Count;$r.More=[bool]$data.hasMore
                         $empty.Text=if(!$versions.Items.Count){"No saved backups yet`n`nUse Backup now to create your first saved version."}else{"Choose a saved version`n`nThen browse folders or restore the entire backup."}
@@ -279,7 +341,7 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
                                 $size=if($entry.type -eq 'file' -and $null -ne $entry.size){& $formatBytes $entry.size}else{''}
                                 [void]$item.SubItems.Add($kind)
                                 [void]$item.SubItems.Add($size)
-                                $item.Checked=$r.Selected.Contains([string]$entry.path)
+                                $item.Checked=$r.Selected.ContainsKey([string]$entry.path)
                                 [void]$entries.Items.Add($item)
                             }
                         }finally{$entries.EndUpdate()}

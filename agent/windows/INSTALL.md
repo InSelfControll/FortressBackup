@@ -80,11 +80,21 @@ backup** asks for confirmation and includes unchecked items. A checked folder
 includes its contents; up to 100 selections are allowed per restore. Selections
 remain checked when you navigate between folders. **Clear selection** resets them.
 
+Snapshots show the full backup size when Restic saved it. Selecting individual
+files shows their combined size across folders. For folder selections or older
+snapshots without size information, the app waits for Restic to measure the
+restore. These are logical file sizes. Actual disk space used can differ.
+The progress bar shows bytes restored out of the measured total. Wait for
+**Restore finished** before using the files, even if all bytes have been copied.
+
 Restored files go into a new folder under
 `C:\ProgramData\FortressBackup\restores\<job-id>`; original files are preserved.
 Use **Open restored folder** after completion, then copy recovered files to their
 final location. This protected folder requires administrator access. A failed
-restore can leave partial files there; inspect agent.log before using them.
+restore can leave partial files there. The agent saves the last 64 KiB of the
+failed restore log in `C:\ProgramData\FortressBackup\last-restore-error.log`.
+Compare its job ID with the restore folder name. This diagnostic survives
+idle check-ins and is replaced on the next failed restore.
 
 The dashboard offers the same controls under **Managed Clients → Browse backups
 and restore**. The laptop must be online and configured. Requests remain queued

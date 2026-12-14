@@ -112,7 +112,7 @@ try {
             foreach($operation in @('snapshots','files','restore','backup')){
                 $jobId=[guid]::NewGuid().ToString()
                 $round=0
-                foreach($route in $(if($operation -eq 'backup'){@('request','result','result')}else{@('request','result')})){
+                foreach($route in $(if($operation -in @('backup','restore')){@('request','result','result')}else{@('request','result')})){
                     $round++
                     do {
                         $request=$http.GetContext()
@@ -148,6 +148,16 @@ try {
                             restore {@{snapshotId=$snapshotId;restorePath='C:\ProgramData\FortressBackup\restores\'+$jobId}}
                         }
                         $response=@{id=$jobId;state='success';operation=$operation;result=$data}
+                        $sizeFile=Join-Path $env:ProgramData 'FortressBackup\recovery-size.json'
+                        if($operation -eq 'snapshots'){
+                            $sizes=@{};$sizes[$snapshotId]=5368709120
+                            [IO.File]::WriteAllText($sizeFile,(@{jobId=$jobId;snapshots=$sizes} | ConvertTo-Json))
+                        }
+                        if($operation -eq 'restore'){
+                            $done=if($round -eq 2){3}else{7}
+                            [IO.File]::WriteAllText($sizeFile,(@{jobId=$jobId;restored=$done;total=7} | ConvertTo-Json))
+                            if($round -eq 2){$response=@{id=$jobId;state='running';operation='restore'}}
+                        }
                         if($operation -eq 'backup' -and $round -eq 2){$response=@{id=$jobId;state='running';operation='backup';progress=@{percentDone=0.42;bytesDone=42;totalBytes=100;filesDone=2;totalFiles=5;updatedAt=[datetime]::UtcNow.ToString('o')}}}
                     }
                     $bytes=[Text.Encoding]::UTF8.GetBytes(($response | ConvertTo-Json -Depth 10 -Compress))
@@ -259,6 +269,7 @@ try {
         $recovery.Controls.Find('snapshots',$true)[0].GetType().GetMethod('OnSelectionChangeCommitted',[Reflection.BindingFlags]'Instance,NonPublic').Invoke($recovery.Controls.Find('snapshots',$true)[0],@([EventArgs]::Empty))
         Wait-RecoveryUI {$recovery.Controls.Find('entries',$true)[0].Items.Count -eq 1 -and $recovery.Controls.Find('entries',$true)[0].Enabled}
         if($recovery.Controls.Find('restore',$true)[0].Enabled){throw 'GUI allowed an empty selective restore'}
+        if($recovery.Controls.Find('selected',$true)[0].Text -notlike '*5 GiB*'){throw 'Full snapshot size missing'}
         Save-TestWindow $window 'fortress-recovery-gui.png'
         Assert-TestLayout $window
         $normalSize=$window.ClientSize
@@ -278,10 +289,14 @@ try {
         $item.Checked=$true
         $window.Controls.Find('deviceSettings',$true)[0].PerformClick()
         $window.Controls.Find('backups',$true)[0].PerformClick()
-        if(!$item.Checked -or $recovery.Controls.Find('selected',$true)[0].Text -ne '1 selected'){throw 'Navigation lost the restore selection'}
+        if(!$item.Checked -or $recovery.Controls.Find('selected',$true)[0].Text -ne '1 selected  |  7 B'){throw 'Navigation lost the restore selection'}
         if(!$recovery.Controls.Find('restore',$true)[0].Enabled){throw 'GUI did not enable selected-file restore'}
         $recovery.Controls.Find('restore',$true)[0].PerformClick()
+        Wait-RecoveryUI {$recovery.Controls.Find('progressText',$true)[0].Visible -and $recovery.Controls.Find('progressText',$true)[0].Text -like '*3 B of 7 B*'}
+        Save-TestWindow $window 'fortress-restore-progress.png'
+        Assert-TestLayout $window
         Wait-RecoveryUI {$recovery.Controls.Find('status',$true)[0].Text -like 'Restored to:*' -and $recovery.Controls.Find('open',$true)[0].Enabled}
+        if(!$recovery.Controls.Find('progressText',$true)[0].Visible -or $recovery.Controls.Find('progressText',$true)[0].Text -ne 'Restored: 7 B'){throw 'Final restore size missing'}
         $window.Controls.Find('deviceSettings',$true)[0].PerformClick()
         if($recovery.Visible){throw 'Configuration did not return in the same window'}
         $window.Controls.Find('backupNow',$true)[0].PerformClick()
