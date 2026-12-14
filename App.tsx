@@ -56,11 +56,15 @@ function App() {
   const [currentView, setCurrentViewState] = useState<View>('dashboard');
   const [navigationOpen, setNavigationOpen] = useState(false);
   const closeNavigation = useCallback(() => setNavigationOpen(false), []);
-  const setCurrentView = (view: View) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [jobStatus, setJobStatus] = useState<JobStatus>();
+  const content = React.useRef<HTMLDivElement>(null);
+  const setCurrentView = (view: View, query = '', status?: JobStatus) => {
+    setJobStatus(status);
     closeNavigation();
+    setSearchQuery(query);
     setCurrentViewState(view);
   };
-  const [searchQuery, setSearchQuery] = useState('');
 
   const queryClient = useQueryClient();
 
@@ -329,7 +333,7 @@ function App() {
           currentView={currentView}
           setCurrentView={setCurrentView}
           searchQuery={searchQuery}
-          setSearchQuery={setSearchQuery}
+          setSearchQuery={query => { setSearchQuery(query); content.current?.scrollTo(0, 0); }}
           onOpenNavigation={() => setNavigationOpen(true)}
           navigationOpen={navigationOpen}
           showSettings={currentUser.role === 'admin'}
@@ -337,10 +341,10 @@ function App() {
         />
 
         {/* Page Content */}
-        <div data-app-content className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6" style={{ backgroundColor: 'var(--color-bg-primary)' }}>
+        <div data-app-content ref={content} key={currentView} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6" style={{ backgroundColor: 'var(--color-bg-primary)' }}>
           <div className="min-w-0 w-full max-w-7xl mx-auto">
-            {currentView === 'dashboard' && (currentUser.role === 'admin' ? <Dashboard searchQuery={searchQuery} onOpenManagedClients={()=>setCurrentView('managed-clients')} /> : <p>Your account is signed in. Ask an administrator for access to backup management.</p>)}
-            {currentView === 'jobs' && <Jobs aiConfig={aiConfig} searchQuery={searchQuery} />}
+            {currentView === 'dashboard' && (currentUser.role === 'admin' ? <Dashboard searchQuery={searchQuery} onNavigate={setCurrentView} onClearSearch={() => setSearchQuery('')} /> : <p>Your account is signed in. Ask an administrator for access to backup management.</p>)}
+            {currentView === 'jobs' && <Jobs initialStatus={jobStatus} aiConfig={aiConfig} searchQuery={searchQuery} />}
             {currentView === 'systems' && <Systems searchQuery={searchQuery} />}
             {currentView === 'managed-clients' && currentUser.role === 'admin' && <ManagedClients />}
             {currentView === 'locations' && <Locations searchQuery={searchQuery} />}

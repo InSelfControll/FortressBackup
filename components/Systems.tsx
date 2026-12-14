@@ -61,20 +61,21 @@ export const Systems: React.FC<SystemsProps> = ({ searchQuery = '' }) => {
     setEditingSystem(null);
   };
 
+  const matches = systems.filter(system => `${system.name} ${system.host}`.toLowerCase().includes(searchQuery.trim().toLowerCase()));
   return (
     <div className="space-y-8">
       <QueryStatus pending={systemsQuery.isPending} error={systemsQuery.error} retry={() => void systemsQuery.refetch()} />
       <QueryStatus pending={sshKeysQuery.isPending} error={sshKeysQuery.error} retry={() => void sshKeysQuery.refetch()} />
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-black text-white tracking-tight">System Infrastructure</h2>
-          <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest mt-1">Managed Nodes Cluster</p>
+          <h2 className="text-2xl font-semibold tracking-tight">SSH systems</h2>
+          <p className="mt-1 text-sm text-slate-400">Check connections and manage SSH keys for backup sources.</p>
         </div>
         <div className="flex flex-wrap gap-3">
-          <button onClick={() => setIsKeyManagerOpen(true)} className="flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 px-4 sm:px-6 py-3 rounded-xl text-sm font-bold transition-all active:scale-95 shadow-sm">
+          <button onClick={() => setIsKeyManagerOpen(true)} className="btn-secondary">
             <Key size={18} /> Identity Vault ({sshKeys.length})
           </button>
-          <button onClick={() => setIsModalOpen(true)} className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 sm:px-6 py-3 rounded-xl font-black text-sm shadow-lg shadow-indigo-500/20 transition-all active:scale-95">
+          <button onClick={() => setIsModalOpen(true)} className="btn-primary">
             <Plus size={18} /> Register Node
           </button>
         </div>
@@ -85,10 +86,13 @@ export const Systems: React.FC<SystemsProps> = ({ searchQuery = '' }) => {
           <div className="col-span-full py-16 text-center border-2 border-dashed border-slate-800 rounded-[2rem] bg-slate-800/20">
             <Server size={48} className="mx-auto text-slate-700 mb-4" />
             <h3 className="text-lg font-bold text-slate-400">No Systems Registered</h3>
-            <p className="text-slate-500 text-sm mt-2">Add your first managed node to begin orchestration.</p>
+            <p className="text-slate-400 text-sm mt-2">Register a system to back up files over SSH.</p>
           </div>
         )}
-        {systems.filter(system => `${system.name} ${system.host}`.toLowerCase().includes(searchQuery.toLowerCase())).map((system) => (
+        {!!systems.length && !matches.length && (
+          <p role="status" className="card text-sm text-slate-300 col-span-full">No systems match your search. Try another name or clear the search.</p>
+        )}
+        {matches.map((system) => (
           <SystemCard
             key={system.id}
             system={system}

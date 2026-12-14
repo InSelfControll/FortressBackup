@@ -47,7 +47,8 @@ export const initDatabase = async (config: DatabaseConfig): Promise<void> => {
 
             // Schema setup needs to access sqliteDb, so we export it
             createTables();
-            if (!isMemoryDatabase) secureSQLiteFiles();
+            // Windows locks the mapped WAL index and inherits access from the directory ACL.
+            if (!isMemoryDatabase && process.platform !== 'win32') secureSQLiteFiles();
         } finally {
             if (previousUmask !== null) process.umask(previousUmask);
         }

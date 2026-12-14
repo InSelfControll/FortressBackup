@@ -44,23 +44,45 @@ function New-FortressTable($Parent,[string]$Name,[int]$Columns=1){
     for($i=0;$i -lt $Columns;$i++){[void]$table.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle([Windows.Forms.SizeType]::Percent,(100/$Columns))))}
     return $table
 }
+# Windows supplies these symbols. Keep the text label on every action.
+function Set-FortressSymbol($Button,[int]$Code){
+    $font=New-Object Drawing.Font('Segoe MDL2 Assets',16,[Drawing.GraphicsUnit]::Pixel)
+    if($font.Name -ne 'Segoe MDL2 Assets'){$font.Dispose();return}
+    $icon=New-Object Drawing.Bitmap(24,20)
+    $g=[Drawing.Graphics]::FromImage($icon)
+    try{
+        $g.TextRenderingHint='AntiAliasGridFit'
+        $brush=if($Button.ForeColor.ToArgb() -eq [Drawing.Color]::White.ToArgb()){[Drawing.Brushes]::White}else{[Drawing.Brushes]::SlateBlue}
+        $g.DrawString([string][char]$Code,$font,$brush,0,1)
+    }finally{$g.Dispose();$font.Dispose()}
+    $Button.Image=$icon;$Button.TextImageRelation='ImageBeforeText'
+    $Button.Add_Disposed({$icon.Dispose()}.GetNewClosure())
+}
 function New-FortressButton($Parent,[string]$Name,[string]$Text,[string]$Role='secondary'){
     $b=New-FortressControl $Parent Button $Name $Text
     $b.UseMnemonic=$false;$b.AutoSize=$true;$b.AutoSizeMode='GrowAndShrink';$b.Dock='None'
-    $b.MinimumSize=New-Object Drawing.Size(0,38)
-    $horizontal=if($Role -eq 'nav'){8}else{14}
-    $b.Padding=New-Object Windows.Forms.Padding($horizontal,6,$horizontal,6)
+    $b.MinimumSize=New-Object Drawing.Size(0,36)
+    $b.Padding=New-Object Windows.Forms.Padding(12,4,12,4)
     $b.Margin=New-Object Windows.Forms.Padding(0,0,8,0)
     $b.FlatStyle='Flat';$b.FlatAppearance.BorderSize=1;$b.UseVisualStyleBackColor=$false;$b.Cursor='Hand'
+    if($Role -eq 'nav'){
+        $b.MinimumSize=New-Object Drawing.Size(0,44);$b.ImageAlign='MiddleLeft'
+        $b.Dock='Fill';$b.TextAlign='MiddleLeft';$b.Margin=New-Object Windows.Forms.Padding(0,0,0,6)
+        $b.FlatAppearance.BorderSize=0;$b.ForeColor=[Drawing.Color]::White
+        $b.BackColor=[Drawing.ColorTranslator]::FromHtml('#101A32')
+        $b.FlatAppearance.MouseOverBackColor=[Drawing.ColorTranslator]::FromHtml('#344366')
+        return $b
+    }
+    $b.Tag=$Role
     $apply={
-        $primary=$Role -eq 'primary';$nav=$Role -eq 'nav'
-        $background=if(!$b.Enabled){if($nav){'#111827'}else{'#EDF0F5'}}elseif($primary){'#4F46E5'}elseif($nav){'#111827'}else{'#FFFFFF'}
-        $foreground=if(!$b.Enabled){'#7D8799'}elseif($primary -or $nav){'#FFFFFF'}else{'#334155'}
-        $b.BackColor=[Drawing.ColorTranslator]::FromHtml($background);$b.ForeColor=[Drawing.ColorTranslator]::FromHtml($foreground)
-        $b.FlatAppearance.BorderColor=[Drawing.ColorTranslator]::FromHtml($(if($primary -or $nav){$background}else{'#D8DFE9'}))
-        $b.FlatAppearance.MouseOverBackColor=[Drawing.ColorTranslator]::FromHtml($(if($primary){'#4338CA'}elseif($nav){'#253249'}else{'#F3F5FA'}))
+        $primary=$b.Tag -eq 'primary'
+        $background=if(!$b.Enabled){'#E9EDF4'}elseif($primary){'#4F46E5'}else{'#FFFFFF'}
+        $b.BackColor=[Drawing.ColorTranslator]::FromHtml($background)
+        $b.ForeColor=[Drawing.ColorTranslator]::FromHtml($(if($primary){'#FFFFFF'}else{'#334155'}))
+        $b.FlatAppearance.BorderColor=[Drawing.ColorTranslator]::FromHtml($(if($primary){$background}else{'#CBD5E1'}))
+        $b.FlatAppearance.MouseOverBackColor=[Drawing.ColorTranslator]::FromHtml($(if($primary){'#4338CA'}else{'#EEF2FF'}))
     }.GetNewClosure()
-    & $apply;$b.Add_EnabledChanged($apply)
+    & $apply;$b.Add_EnabledChanged($apply);$b.Add_TextChanged($apply)
     return $b
 }
 function New-FortressFlow($Parent,[string]$Name){
@@ -71,7 +93,7 @@ function New-FortressFlow($Parent,[string]$Name){
 }
 function New-FortressCard($Parent,[string]$Name){
     $card=New-FortressTable $Parent $Name
-    $card.BackColor=[Drawing.Color]::White;$card.Padding=New-Object Windows.Forms.Padding(20)
+    $card.BackColor=[Drawing.Color]::White;$card.Padding=New-Object Windows.Forms.Padding(20,16,20,16)
     $card.Margin=New-Object Windows.Forms.Padding(0,0,0,16)
     return $card
 }
@@ -103,46 +125,64 @@ function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
     $errorMessage=${function:Get-FortressErrorMessage}
     $shell=New-FortressTable $form shell 2
     $shell.Dock='Fill';$shell.AutoSize=$false
-    $shell.ColumnStyles[0].SizeType='Absolute';$shell.ColumnStyles[0].Width=204
+    $shell.ColumnStyles[0].SizeType='Absolute';$shell.ColumnStyles[0].Width=224
     $shell.ColumnStyles[1].SizeType='Percent';$shell.ColumnStyles[1].Width=100
     [void]$shell.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]::Percent,100)))
     $sidebar=New-FortressTable $null sidebar
-    $sidebar.Dock='Fill';$sidebar.AutoSize=$false;$sidebar.Padding=New-Object Windows.Forms.Padding(18,24,18,20)
-    $sidebar.BackColor=[Drawing.ColorTranslator]::FromHtml('#111827')
+    $sidebar.Dock='Fill';$sidebar.AutoSize=$false;$sidebar.Padding=New-Object Windows.Forms.Padding(16,24,16,16)
+    $sidebar.BackColor=[Drawing.ColorTranslator]::FromHtml('#101A32')
     $shell.Controls.Add($sidebar,0,0)
-    for($i=0;$i -lt 5;$i++){[void]$sidebar.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]::AutoSize)))}
-    [void]$sidebar.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]::Percent,100)))
-    [void]$sidebar.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]::AutoSize)))
-    [void]$sidebar.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]::AutoSize)))
-    $brand=New-FortressControl $null Label brand 'Fortress Backup'
-    $brand.ForeColor=[Drawing.Color]::White;$brand.Font=New-Object Drawing.Font('Segoe UI',14,[Drawing.FontStyle]::Bold)
-    $brand.Margin=New-Object Windows.Forms.Padding(0,0,0,4);$sidebar.Controls.Add($brand,0,0)
-    $brandNote=New-FortressControl $null Label brandNote 'Your files, protected.'
-    $brandNote.ForeColor=[Drawing.ColorTranslator]::FromHtml('#A5B4CB');$brandNote.Margin=New-Object Windows.Forms.Padding(0,0,0,32);$sidebar.Controls.Add($brandNote,0,1)
-    $recoveryButton=New-FortressButton $null backups 'Snapshots' nav
-    $recoveryButton.Dock='Fill';$recoveryButton.TextAlign='MiddleLeft';$recoveryButton.Margin=New-Object Windows.Forms.Padding(0,0,0,8);$sidebar.Controls.Add($recoveryButton,0,2)
+    foreach($style in @('AutoSize','AutoSize','AutoSize','Percent','AutoSize','AutoSize','AutoSize')){
+        [void]$sidebar.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]$style,100)))
+    }
+    $brand=New-FortressTable $null brand 2
+    $brand.ColumnStyles[0].SizeType='AutoSize';$brand.Margin=New-Object Windows.Forms.Padding(0,0,0,32)
+    $sidebar.Controls.Add($brand,0,0)
+    $shield=New-FortressControl $null PictureBox shield
+    $shield.Dock='None';$shield.Size=New-Object Drawing.Size(34,34);$shield.SizeMode='Zoom'
+    # Use the Windows-decoded icon. .NET Framework can misread PNG frames in an ICO.
+    $logo=[Drawing.Icon]::FromHandle($form.Icon.Handle).ToBitmap()
+    $shield.Image=$logo;$shield.Margin=New-Object Windows.Forms.Padding(0,0,8,0)
+    $shield.Add_Disposed({$logo.Dispose()}.GetNewClosure())
+    $brand.Controls.Add($shield,0,0)
+    $title=New-FortressControl $null Label brandTitle 'Fortress Backup'
+    $title.ForeColor=[Drawing.Color]::White;$title.Font=New-Object Drawing.Font('Segoe UI',13,[Drawing.FontStyle]::Bold)
+    $title.Anchor='Left';$title.Margin=New-Object Windows.Forms.Padding(0);$brand.Controls.Add($title,1,0)
     $settingsButton=New-FortressButton $null deviceSettings 'Device settings' nav
-    $settingsButton.Dock='Fill';$settingsButton.TextAlign='MiddleLeft';$settingsButton.Margin=New-Object Windows.Forms.Padding(0,0,0,24);$sidebar.Controls.Add($settingsButton,0,3)
+    Set-FortressSymbol $settingsButton 0xE713
+    $sidebar.Controls.Add($settingsButton,0,1)
+    $recoveryButton=New-FortressButton $null backups 'Snapshots' nav
+    Set-FortressSymbol $recoveryButton 0xE81C
+    $sidebar.Controls.Add($recoveryButton,0,2)
+    $device=New-FortressTable $null device
+    $device.BackColor=[Drawing.ColorTranslator]::FromHtml('#1E2C49');$device.Padding=New-Object Windows.Forms.Padding(12)
+    $sidebar.Controls.Add($device,0,4)
+    $machine=New-FortressControl $null Label machine ([Environment]::MachineName)
+    $machine.ForeColor=[Drawing.Color]::White;$machine.Font=New-Object Drawing.Font('Segoe UI',10,[Drawing.FontStyle]::Bold)
+    $device.Controls.Add($machine,0,0)
     $connectionState=New-FortressControl $null Label connectionState 'Not connected'
-    $connectionState.ForeColor=[Drawing.ColorTranslator]::FromHtml('#A5B4CB');$sidebar.Controls.Add($connectionState,0,4);$state.ConnectionLabel=$connectionState
-    $hint=New-FortressControl $null Label backgroundHint 'Backups continue when this window is closed.'
-    $hint.ForeColor=[Drawing.ColorTranslator]::FromHtml('#A5B4CB');$hint.Margin=New-Object Windows.Forms.Padding(0,16,0,16);$sidebar.Controls.Add($hint,0,6)
+    $connectionState.ForeColor=[Drawing.ColorTranslator]::FromHtml('#C7D2FE');$connectionState.Margin=New-Object Windows.Forms.Padding(0)
+    $device.Controls.Add($connectionState,0,1);$state.ConnectionLabel=$connectionState
+    $hint=New-FortressControl $null Label backgroundHint 'Closing this window keeps scheduled backups running.'
+    $hint.ForeColor=[Drawing.ColorTranslator]::FromHtml('#B8C5DE');$hint.Margin=New-Object Windows.Forms.Padding(4,16,4,16);$sidebar.Controls.Add($hint,0,5)
     $close=New-FortressButton $null close 'Close app' nav
-    $close.Dock='Fill';$close.TextAlign='MiddleLeft';$sidebar.Controls.Add($close,0,7)
+    Set-FortressSymbol $close 0xE8BB
+    $sidebar.Controls.Add($close,0,6)
     $main=New-FortressTable $null main
     $main.Dock='Fill';$main.AutoSize=$false;$main.Padding=New-Object Windows.Forms.Padding(28,24,28,24);$shell.Controls.Add($main,1,0)
     [void]$main.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]::AutoSize)))
     [void]$main.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]::Percent,100)))
     $header=New-FortressTable $null pageHeader 2
-    $header.ColumnStyles[1].SizeType='AutoSize';$header.Margin=New-Object Windows.Forms.Padding(0,0,0,20)
+    $header.ColumnStyles[1].SizeType='AutoSize';$header.Margin=New-Object Windows.Forms.Padding(0,0,0,12)
     $main.Controls.Add($header,0,0)
     $titles=New-FortressTable $null pageTitles
-    $heading=New-FortressControl $null Label heading 'Device settings'
+    $heading=New-FortressControl $null Label heading
     $heading.Font=New-Object Drawing.Font('Segoe UI',22,[Drawing.FontStyle]::Bold);$heading.Margin=New-Object Windows.Forms.Padding(0,0,0,6)
     $titles.Controls.Add($heading,0,0)
-    $intro=New-FortressControl $null Label intro "Manage this laptop's connection and backup folders."
-    $intro.ForeColor=[Drawing.ColorTranslator]::FromHtml('#64748B');$titles.Controls.Add($intro,0,1);$header.Controls.Add($titles,0,0)
+    $intro=New-FortressControl $null Label intro
+    $intro.ForeColor=[Drawing.ColorTranslator]::FromHtml('#526481');$titles.Controls.Add($intro,0,1);$header.Controls.Add($titles,0,0)
     $backupButton=New-FortressButton $null backupNow 'Backup now' primary
+    Set-FortressSymbol $backupButton 0xE898
     $backupButton.Anchor='Top,Right';$backupButton.Margin=New-Object Windows.Forms.Padding(16,4,0,0);$header.Controls.Add($backupButton,1,0)
     $content=New-FortressControl $null Panel content
     $content.Dock='Fill';$content.Margin=New-Object Windows.Forms.Padding(0);$main.Controls.Add($content,0,1)
@@ -152,15 +192,16 @@ function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
     $settingsScroll.Dock='Fill';$settingsScroll.AutoScroll=$true;$settingsScroll.Margin=New-Object Windows.Forms.Padding(0)
     $settingsLayout=New-FortressTable $settingsScroll settingsLayout
     $connectionCard=New-FortressCard $null connectionCard
+    $connectionCard.BackColor=[Drawing.ColorTranslator]::FromHtml('#E9EDFF')
     $settingsLayout.Controls.Add($connectionCard,0,0)
     $connectionHeader=New-FortressTable $null connectionHeader 2
     $connectionHeader.ColumnStyles[1].SizeType='AutoSize';$connectionCard.Controls.Add($connectionHeader,0,0)
-    $connectionTitle=New-FortressControl $null Label connectionTitle 'Connection'
-    $connectionTitle.Font=New-Object Drawing.Font('Segoe UI',12,[Drawing.FontStyle]::Bold);$connectionHeader.Controls.Add($connectionTitle,0,0)
+    $connectionTitle=New-FortressControl $null Label connectionTitle 'Backup destination'
+    $connectionTitle.ForeColor=[Drawing.ColorTranslator]::FromHtml('#3730A3');$connectionTitle.Font=New-Object Drawing.Font('Segoe UI',12,[Drawing.FontStyle]::Bold);$connectionHeader.Controls.Add($connectionTitle,0,0)
     $editConnection=New-FortressControl $null LinkLabel editConnection 'Edit connection'
     $editConnection.AutoSize=$true;$editConnection.Dock='None';$editConnection.LinkColor=[Drawing.ColorTranslator]::FromHtml('#4F46E5');$editConnection.Visible=$false;$connectionHeader.Controls.Add($editConnection,1,0)
-    $connectionHelp=New-FortressControl $null Label connectionHelp 'Use your enrollment from Managed Clients. Your storage settings load automatically.'
-    $connectionHelp.ForeColor=[Drawing.ColorTranslator]::FromHtml('#64748B');$connectionHelp.Margin=New-Object Windows.Forms.Padding(0,0,0,16);$connectionCard.Controls.Add($connectionHelp,0,1)
+    $connectionHelp=New-FortressControl $null Label connectionHelp 'Enter the details from Managed Clients to load your backup destination.'
+    $connectionHelp.ForeColor=[Drawing.ColorTranslator]::FromHtml('#526481');$connectionHelp.Margin=New-Object Windows.Forms.Padding(0,0,0,16);$connectionCard.Controls.Add($connectionHelp,0,1)
     $controllerLabel=New-FortressControl $null Label controllerLabel 'Controller HTTPS address';$connectionCard.Controls.Add($controllerLabel,0,2)
     $controller=New-FortressControl $null TextBox controller;$controller.AccessibleName='Controller HTTPS address';$connectionCard.Controls.Add($controller,0,3)
     $credentials=New-FortressTable $null credentials 2
@@ -171,28 +212,82 @@ function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
     $token=New-FortressControl $null TextBox token;$token.AccessibleName='Enrollment token';$token.UseSystemPasswordChar=$true;$credentials.Controls.Add($token,1,1)
     $connectionActions=New-FortressTable $null connectionActions 2
     $connectionActions.ColumnStyles[1].SizeType='AutoSize';$connectionActions.Margin=New-Object Windows.Forms.Padding(0,8,0,0)
-    $repository=New-FortressControl $null Label repository 'Connect to load your assigned repository.'
-    $repository.ForeColor=[Drawing.ColorTranslator]::FromHtml('#64748B');$repository.Anchor='Left,Right';$repository.Margin=New-Object Windows.Forms.Padding(0,0,12,0);$connectionActions.Controls.Add($repository,0,0)
-    $connect=New-FortressButton $null connect 'Connect';$connect.Margin=New-Object Windows.Forms.Padding(0);$connectionActions.Controls.Add($connect,1,0);$connectionCard.Controls.Add($connectionActions,0,5)
+    $repository=New-FortressControl $null Label repository 'Your controller assigns the storage location.'
+    $repository.ForeColor=[Drawing.ColorTranslator]::FromHtml('#334155');$repository.Anchor='Left,Right';$repository.Margin=New-Object Windows.Forms.Padding(0,0,12,0);$connectionActions.Controls.Add($repository,0,0)
+    $connect=New-FortressButton $null connect 'Connect' primary;$connect.Margin=New-Object Windows.Forms.Padding(0);$connectionActions.Controls.Add($connect,1,0);$connectionCard.Controls.Add($connectionActions,0,5)
     $folderCard=New-FortressCard $null folderCard;$settingsLayout.Controls.Add($folderCard,0,1)
     $folderHeader=New-FortressTable $null folderHeader 2;$folderHeader.ColumnStyles[1].SizeType='AutoSize'
     $folderLabel=New-FortressControl $null Label folderLabel 'Backup folders';$folderLabel.Font=New-Object Drawing.Font('Segoe UI',12,[Drawing.FontStyle]::Bold);$folderLabel.Anchor='Left,Right';$folderHeader.Controls.Add($folderLabel,0,0)
-    $folderActions=New-FortressFlow $null folderActions;$folderHeader.Controls.Add($folderActions,1,0)
+    $folderActions=New-FortressFlow $null folderActions;$folderActions.Margin=New-Object Windows.Forms.Padding(0);$folderHeader.Controls.Add($folderActions,1,0)
     $add=New-FortressButton $folderActions addFolder 'Add folder'
-    $remove=New-FortressButton $folderActions removeFolder 'Remove'
+    Set-FortressSymbol $add 0xE710
+    $remove=New-FortressButton $folderActions removeFolder 'Remove';$remove.Margin=New-Object Windows.Forms.Padding(0)
     $folderCard.Controls.Add($folderHeader,0,0)
-    $folderHint=New-FortressControl $null Label folderHint 'Select folders on this laptop. Changes apply after you save.'
-    $folderHint.ForeColor=[Drawing.ColorTranslator]::FromHtml('#64748B');$folderCard.Controls.Add($folderHint,0,1)
+    $folderHint=New-FortressControl $null Label folderHint
+    $folderHint.ForeColor=[Drawing.ColorTranslator]::FromHtml('#475569');$folderHint.Margin=New-Object Windows.Forms.Padding(0,8,0,0)
+    $folderCard.Controls.Add($folderHint,0,1)
     $folders=New-FortressControl $null ListBox folders
-    $folders.Height=112;$folders.IntegralHeight=$false;$folders.HorizontalScrollbar=$true;$folders.BorderStyle='FixedSingle';$folders.BackColor=[Drawing.Color]::White;$folders.AccessibleName='Backup folders';$folderCard.Controls.Add($folders,0,2)
+    $folders.Height=144;$folders.IntegralHeight=$false;$folders.HorizontalScrollbar=$true;$folders.BorderStyle='None'
+    $folders.BackColor=[Drawing.ColorTranslator]::FromHtml('#F5F7FC');$folders.AccessibleName='Backup folders'
+    $folders.DrawMode='OwnerDrawFixed';$folders.ItemHeight=36
+    $folderFont=New-Object Drawing.Font('Segoe MDL2 Assets',12)
+    $folders.Add_Disposed({$folderFont.Dispose()}.GetNewClosure())
+    $folders.Add_DrawItem({param($sender,$event)
+        if($event.Index -lt 0){return}
+        $event.DrawBackground()
+        $bounds=$event.Bounds
+        $flags=[Windows.Forms.TextFormatFlags]::VerticalCenter -bor [Windows.Forms.TextFormatFlags]::SingleLine -bor [Windows.Forms.TextFormatFlags]::NoPrefix
+        if($folderFont.Name -eq 'Segoe MDL2 Assets'){
+            $iconBounds=New-Object Drawing.Rectangle(($bounds.X+8),$bounds.Y,30,$bounds.Height)
+            $color=if($event.State -band [Windows.Forms.DrawItemState]::Selected){$event.ForeColor}else{[Drawing.Color]::SlateBlue}
+            [Windows.Forms.TextRenderer]::DrawText($event.Graphics,[string][char]0xE8B7,$folderFont,$iconBounds,$color,$flags)
+        }
+        $bounds.X+=38;$bounds.Width=[Math]::Max($bounds.Width,$sender.HorizontalExtent)
+        [Windows.Forms.TextRenderer]::DrawText($event.Graphics,[string]$sender.Items[$event.Index],$event.Font,$bounds,$event.ForeColor,$flags)
+        $event.DrawFocusRectangle()
+    }.GetNewClosure())
+    $folders.Margin=New-Object Windows.Forms.Padding(0,12,0,0);$folderCard.Controls.Add($folders,0,2)
+    $undo=New-FortressButton $null undoFolders 'Undo folder changes'
+    Set-FortressSymbol $undo 0xE7A7
+    $undo.Margin=New-Object Windows.Forms.Padding(0,10,0,0);$folderCard.Controls.Add($undo,0,3)
     $setupFooter=New-FortressCard $settings setupFooter;$setupFooter.Dock='Bottom';$setupFooter.Padding=New-Object Windows.Forms.Padding(16)
     $progress=New-FortressControl $null ProgressBar progress;$progress.Height=6;$progress.Visible=$false;$setupFooter.Controls.Add($progress,0,0)
-    $status=New-FortressControl $null TextBox status 'Connect, choose your folders, then save to start protecting this laptop.'
-    $status.Multiline=$true;$status.ReadOnly=$true;$status.ScrollBars='Vertical';$status.BorderStyle='None';$status.BackColor=[Drawing.Color]::White;$status.Height=40;$status.TabStop=$false;$status.AccessibleName='Setup status';$setupFooter.Controls.Add($status,0,1)
-    $saveActions=New-FortressTable $null saveActions 2;$saveActions.ColumnStyles[1].SizeType='AutoSize';$setupFooter.Controls.Add($saveActions,0,2)
-    $saveHint=New-FortressControl $null Label saveHint 'Original files stay on this laptop.';$saveHint.ForeColor=[Drawing.ColorTranslator]::FromHtml('#64748B');$saveHint.Anchor='Left,Right';$saveActions.Controls.Add($saveHint,0,0)
-    $install=New-FortressButton $null install 'Save and connect' primary;$install.Margin=New-Object Windows.Forms.Padding(12,0,0,0);$saveActions.Controls.Add($install,1,0)
+    $status=New-FortressControl $null TextBox status 'Connect first, then add at least one folder and save your settings.'
+    $status.Multiline=$true;$status.ReadOnly=$true;$status.BorderStyle='None';$status.BackColor=[Drawing.Color]::White;$status.Height=48;$status.TabStop=$false;$status.AccessibleName='Setup status'
+    $saveActions=New-FortressTable $null saveActions 2;$saveActions.ColumnStyles[1].SizeType='AutoSize';$setupFooter.Controls.Add($saveActions,0,1)
+    $status.Anchor='Left,Right';$status.Margin=New-Object Windows.Forms.Padding(0);$saveActions.Controls.Add($status,0,0)
+    $install=New-FortressButton $null install 'Save and connect' primary;$install.Anchor='Right';$install.Margin=New-Object Windows.Forms.Padding(12,0,0,0);$saveActions.Controls.Add($install,1,0)
     $install.Enabled=$false;$add.Enabled=$false;$remove.Enabled=$false
+    $updateFolders={param([bool]$edited=$false)
+        $count=$folders.Items.Count
+        $extent=0
+        foreach($path in $folders.Items){
+            $extent=[Math]::Max($extent,[Windows.Forms.TextRenderer]::MeasureText([string]$path,$folders.Font).Width+52)
+        }
+        $folders.HorizontalExtent=$extent
+        $state.FoldersChanged=($folders.Items -join [char]0) -cne ($state.SavedFolders -join [char]0)
+        $undo.Visible=$state.FoldersChanged;$undo.Enabled=!$state.Worker
+        $folders.Visible=$count -gt 0
+        $folderLabel.Text=if($count){"Backup folders ($count)"}else{'Backup folders'}
+        $folderHint.Text=if($count){'Removing a folder from this list leaves its files on this device.'}
+            elseif($state.Profile){'No folders selected. Click Add folder to choose your first folder.'}
+            else{'Connect to your controller to start adding folders.'}
+        $install.Enabled=!!$state.Profile -and $count -gt 0 -and !$state.Worker
+        if($edited -and $state.RecoveryRefresh){ & $state.RecoveryRefresh $true }
+        if($edited -and $state.Profile){
+            $status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#334155');$status.ScrollBars='None'
+            $status.Text=if(!$count){'Choose a folder before saving.'}
+                elseif($state.FoldersChanged){'Save your folder changes before starting a backup.'}
+                elseif($state.ConnectionChanged){'Save your connection changes before starting a backup.'}
+                else{'Your saved folder list is restored.'}
+        }
+    }.GetNewClosure()
+    $undo.Add_Click({
+        if($state.Worker){return}
+        $folders.Items.Clear()
+        foreach($path in $state.SavedFolders){[void]$folders.Items.Add($path)}
+        & $updateFolders $true
+    }.GetNewClosure())
     $form.AcceptButton=$connect;$form.CancelButton=$close
     $connectionFields=@($connectionHelp,$controllerLabel,$controller,$credentials)
     $setConnectionEditing={param([bool]$editing)
@@ -201,30 +296,35 @@ function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
     }.GetNewClosure()
     $editConnection.Add_Click({ & $setConnectionEditing (!$controller.Visible) }.GetNewClosure())
     $changed={
+        $state.ConnectionChanged=$true
+        $backupButton.Enabled=$false
         if($state.Profile -and !$state.Worker){
-            $state.Profile=$null;$state.Token='';$connect.Text='Connect';$connectionState.Text='Connection changed'
-            $install.Enabled=$false;$add.Enabled=$false
+            $state.Profile=$null;$state.Token='';$connect.Tag='primary';$connect.Text='Connect';$connectionState.Text='Connection changed'
+            & $updateFolders;$add.Enabled=$false
+            $connectionState.ForeColor=[Drawing.ColorTranslator]::FromHtml('#FCD34D')
             $form.AcceptButton=$connect
             & $setConnectionEditing $true
-            $repository.Text='Connection settings changed. Click Connect to load your saved repository.'
+            $repository.Text='Click Connect to check the new details.'
+            $status.Text='Connection details changed. Reconnect before saving.'
         }
     }.GetNewClosure()
-    $controller.Add_TextChanged($changed);$id.Add_TextChanged($changed);$token.Add_TextChanged($changed)
     $close.Add_Click({$form.Close()}.GetNewClosure())
     $form.Add_FormClosing({param($sender,$event) if($state.Worker -or $state.RecoveryWorker){$event.Cancel=$true}}.GetNewClosure())
     $connect.Add_Click({
         $address=$controller.Text.Trim().TrimEnd('/')
         $uri=$null;$parsedId=[guid]::Empty
-        if(![uri]::TryCreate($address,[UriKind]::Absolute,[ref]$uri) -or $uri.Scheme -ne 'https' -or $uri.UserInfo -or $uri.AbsolutePath -ne '/' -or $uri.Query -or $uri.Fragment){$status.Text='Enter a trusted HTTPS controller address.';return}
-        if(![guid]::TryParse($id.Text.Trim(),[ref]$parsedId)){$status.Text='Enter the enrollment client ID from Managed Clients, not the laptop IP.';return}
-        if($token.Text -notmatch '^[A-Za-z0-9_-]{32,256}$'){$status.Text='Enter the enrollment token from Managed Clients.';return}
+        $status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#B42318')
+        if(![uri]::TryCreate($address,[UriKind]::Absolute,[ref]$uri) -or $uri.Scheme -ne 'https' -or $uri.UserInfo -or $uri.AbsolutePath -ne '/' -or $uri.Query -or $uri.Fragment){$status.Text='Enter a trusted HTTPS controller address.';$controller.Select();return}
+        if(![guid]::TryParse($id.Text.Trim(),[ref]$parsedId)){$status.Text='Enter the enrollment client ID from Managed Clients.';$id.Select();return}
+        if($token.Text -notmatch '^[A-Za-z0-9_-]{32,256}$'){$status.Text='Enter the enrollment token from Managed Clients.';$token.Select();return}
         $state.Controller=$address;$state.Id=$id.Text.Trim();$state.Token=$token.Text
         $state.Stage='connect';$state.Profile=$null
         $install.Enabled=$false;$connect.Enabled=$false;$controller.Enabled=$false;$id.Enabled=$false;$token.Enabled=$false
-        $add.Enabled=$false;$remove.Enabled=$false;$close.Enabled=$false;$backupButton.Enabled=$false;$recoveryButton.Enabled=$false
+        $add.Enabled=$false;$remove.Enabled=$false;$undo.Enabled=$false;$close.Enabled=$false;$backupButton.Enabled=$false;$recoveryButton.Enabled=$false
         $connectionState.Text='Connecting...';$connectionState.ForeColor=[Drawing.ColorTranslator]::FromHtml('#FCD34D')
-        $repository.Text='Saved repository: loading...'
+        $repository.Text='Loading your backup destination...'
         $status.Text='Connecting securely and retrieving your saved repository...'
+        $status.ScrollBars='None';$status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#334155')
         $progress.Visible=$true;$progress.Style='Marquee'
         & $startOperation $state {
             param($root,$address,$clientId,$secret)
@@ -243,20 +343,21 @@ function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
             $picker.ShowNewFolderButton=$false
             if($picker.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK -and !$folders.Items.Contains($picker.SelectedPath)){
                 [void]$folders.Items.Add($picker.SelectedPath)
-                $install.Enabled=!!$state.Profile
+                & $updateFolders $true
             }
         }finally{$picker.Dispose()}
     }.GetNewClosure())
     $folders.Add_SelectedIndexChanged({$remove.Enabled=$folders.SelectedIndex -ge 0 -and !$state.Worker}.GetNewClosure())
     $remove.Add_Click({
         if($folders.SelectedIndex -ge 0){$folders.Items.RemoveAt($folders.SelectedIndex)}
-        $install.Enabled=!!$state.Profile -and $folders.Items.Count -gt 0
+        & $updateFolders $true
     }.GetNewClosure())
     $install.Add_Click({
         if(!$state.Profile -or !$folders.Items.Count){return}
         $state.Stage='install'
-        $install.Enabled=$false;$connect.Enabled=$false;$add.Enabled=$false;$remove.Enabled=$false;$close.Enabled=$false;$backupButton.Enabled=$false;$recoveryButton.Enabled=$false;$folders.Enabled=$false
+        $install.Enabled=$false;$connect.Enabled=$false;$add.Enabled=$false;$remove.Enabled=$false;$undo.Enabled=$false;$close.Enabled=$false;$backupButton.Enabled=$false;$recoveryButton.Enabled=$false;$folders.Enabled=$false
         $controller.Enabled=$false;$id.Enabled=$false;$token.Enabled=$false
+        $status.ScrollBars='None';$status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#334155')
         $progress.Visible=$true;$progress.Style='Marquee'
         $status.Text='Saving your folders and verifying backup access. This may take a few minutes...'
         & $startOperation $state {
@@ -270,27 +371,31 @@ function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
     $timer.Interval=100
     $timer.Add_Tick({
         if(!$state.Worker -or !$state.Pending.IsCompleted){return}
-        $failed=$false
         try {
             $result=$state.Worker.EndInvoke($state.Pending)
             if($state.Worker.Streams.Error.Count -gt 0){throw $state.Worker.Streams.Error[0].Exception}
             if($state.Stage -eq 'connect'){
-                $state.Profile=$result[0];$connect.Text='Refresh connection'
+                $state.Profile=$result[0];$connect.Tag='secondary';$connect.Text='Refresh connection'
                 $editConnection.Visible=$true; & $setConnectionEditing $false
                 $connectionState.Text='Connected';$connectionState.ForeColor=[Drawing.ColorTranslator]::FromHtml('#86EFAC')
                 $form.AcceptButton=$install
-                $repository.Text='Saved repository: '+$state.Profile.storageName+' / '+$state.Profile.repositoryName
-                $status.Text=if($state.Profile.runtimeUpdated){'Connected. Background agent updated and verified. Open Snapshots to browse saved backups.'}else{'Connected. Choose backup folders, then click Save and connect to save changes.'}
+                $repository.Text=$state.Profile.storageName+' / '+$state.Profile.repositoryName
+                $status.Text=if(!$folders.Items.Count){'Choose a folder before saving.'}
+                    elseif($state.FoldersChanged -or $state.ConnectionChanged){'Save your changes before starting a backup.'}
+                    elseif($state.Profile.runtimeUpdated){'Connected. Background agent updated and verified.'}
+                    else{'Connected. Backup now uses the folders shown above.'}
             }else{
-                $status.Text='Settings saved. Use Backup now to protect these folders. The background agent stays connected when you close this window.'
+                if($state.ConnectionChanged){ & $state.ResetSnapshots }
+                $state.SavedFolders=@($folders.Items);$state.ConnectionChanged=$false
+                $status.Text='Settings saved. Use Backup now to create a snapshot.'
                 $close.Text='Close app'
                 $form.AcceptButton=$install
             }
         }catch{
-            $failed=$true
+            $status.ScrollBars='Vertical';$status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#B42318')
             if($state.Stage -eq 'connect'){
                 $connectionState.Text='Connection needs attention';$connectionState.ForeColor=[Drawing.ColorTranslator]::FromHtml('#FCD34D')
-                $repository.Text='Saved repository: could not connect.'
+                $repository.Text='Check your connection details and try again.'
                 $status.Text='Connection failed: '+(& $errorMessage $_)+' Check HTTPS/DNS and Managed Clients. If a backup is running, retry after it finishes.'
             }else{
                 $status.Text='Installation failed: '+(& $errorMessage $_)+' Check C:\ProgramData\FortressBackup\setup-check.log for verification details.'
@@ -298,12 +403,10 @@ function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
         }finally{
             $state.Worker.Dispose();$state.Worker=$null;$state.Pending=$null
             $progress.Visible=$false;$progress.Style='Blocks';$progress.Value=0;$close.Enabled=$true;$recoveryButton.Enabled=$true
+            $connect.Enabled=$true;$controller.Enabled=$true;$id.Enabled=$true;$token.Enabled=$true;$folders.Enabled=$true
+            $add.Enabled=!!$state.Profile;$remove.Enabled=$folders.SelectedIndex -ge 0
+            & $updateFolders
             if($state.RecoveryRefresh){ & $state.RecoveryRefresh $true }
-            if($true){
-                $connect.Enabled=$true;$controller.Enabled=$true;$id.Enabled=$true;$token.Enabled=$true;$folders.Enabled=$true
-                $add.Enabled=!!$state.Profile;$remove.Enabled=$folders.SelectedIndex -ge 0
-                $install.Enabled=!!$state.Profile -and $folders.Items.Count -gt 0
-            }
         }
     }.GetNewClosure())
     $form.Add_FormClosed({$timer.Stop();$timer.Dispose();$state.Token='';$token.Clear();$state.Profile=$null}.GetNewClosure())
@@ -316,26 +419,29 @@ function New-SetupWindow([string]$SetupRoot,[bool]$AutoConnect=$true){
             $id.Text=[string]$existing.agentId
             if($existing.agentTokenFile){$token.Text=[IO.File]::ReadAllText([string]$existing.agentTokenFile).Trim()}
             foreach($source in $existing.sources){if($source -and !$folders.Items.Contains([string]$source)){[void]$folders.Items.Add([string]$source)}}
-            $status.Text='Your saved configuration is loaded. The connection will be validated automatically; your background agent remains independent of this window.'
+            $status.Text='Saved settings loaded. Connect to verify your destination.'
         }catch{$status.Text='Existing settings could not be loaded. Enter enrollment credentials to configure this laptop again.'}
     }
+    $state.SavedFolders=@($folders.Items)
+    $controller.Add_TextChanged($changed);$id.Add_TextChanged($changed);$token.Add_TextChanged($changed)
+    & $updateFolders
     $recoveryPanel=Add-RecoveryPanel $form $state $content $backupButton
     $showSettings={
         $recoveryPanel.Visible=$false;$settings.Visible=$true;$settings.BringToFront()
-        $heading.Text='Device settings';$intro.Text="Manage this laptop's connection and backup folders."
-        $settingsButton.BackColor=[Drawing.ColorTranslator]::FromHtml('#29364D');$recoveryButton.BackColor=[Drawing.ColorTranslator]::FromHtml('#111827')
-        $form.AcceptButton=$connect
+        $heading.Text='Device settings';$intro.Text='Manage the destination and folders for this device.'
+        $settingsButton.BackColor=[Drawing.ColorTranslator]::FromHtml('#4F46E5');$recoveryButton.BackColor=$sidebar.BackColor
+        $form.AcceptButton=if($state.Profile){$install}else{$connect}
     }.GetNewClosure()
     $showBackups={
         $settings.Visible=$false;$recoveryPanel.Visible=$true;$recoveryPanel.BringToFront()
-        $heading.Text='Backups & restore';$intro.Text='Browse saved versions and recover the files you need.'
-        $recoveryButton.BackColor=[Drawing.ColorTranslator]::FromHtml('#29364D');$settingsButton.BackColor=[Drawing.ColorTranslator]::FromHtml('#111827')
+        $heading.Text='Snapshots';$intro.Text='Restore files to a new folder without replacing the originals.'
+        $recoveryButton.BackColor=[Drawing.ColorTranslator]::FromHtml('#4F46E5');$settingsButton.BackColor=$sidebar.BackColor
         $form.AcceptButton=$null
     }.GetNewClosure()
     $settingsButton.Add_Click($showSettings)
     $recoveryButton.Add_Click({
         & $showBackups
-        if(!$state.Worker){$recoveryPanel.Controls.Find('load',$true)[0].PerformClick()}
+        if(!$state.Worker -and !$recoveryPanel.Tag.Snapshot){$recoveryPanel.Controls.Find('load',$true)[0].PerformClick()}
     }.GetNewClosure())
     $backupButton.Add_Click($showBackups)
     & $showSettings

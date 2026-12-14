@@ -27,28 +27,42 @@ function Invoke-RecoveryAPI([string]$Route,$Body){
     return ($result | ConvertTo-Json -Depth 12 -Compress)
 }
 
+function Format-FortressBytes([long]$Bytes){
+    if($Bytes -lt 1024){return "$Bytes B"}
+    $units=@('KiB','MiB','GiB','TiB','PiB')
+    $value=$Bytes / 1KB
+    $index=0
+    while($value -ge 1024 -and $index -lt $units.Length-1){$value/=1024;$index++}
+    return '{0:0.#} {1}' -f $value,$units[$index]
+}
+
 function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
+    $formatBytes=${function:Format-FortressBytes}
     $invokeAPI=${function:Invoke-RecoveryAPI}
     $errorMessage=${function:Get-FortressErrorMessage}
     $panel=New-FortressControl $Content Panel recovery
-    $panel.Dock='Fill';$panel.AutoScroll=$true;$panel.Visible=$false;$panel.Margin=New-Object Windows.Forms.Padding(0)
-    $r=@{Worker=$null;Pending=$null;Job=$null;Operation='';Request=$null;Entries=@();Snapshots=@();Offset=0;More=$false;Directory='/';Snapshot='';AllDevices=$true;Selected=(New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal));NextPoll=[datetime]::MinValue;RestorePath=''}
+    $panel.Dock='Fill';$panel.Visible=$false;$panel.Margin=New-Object Windows.Forms.Padding(0)
+    $r=@{Worker=$null;Pending=$null;Job=$null;Operation='';Request=$null;Offset=0;More=$false;Directory='/';Snapshot='';AllDevices=$true;Selected=(New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal));NextPoll=[datetime]::MinValue;RestorePath=''}
     $panel.Tag=$r
-    $layout=New-FortressTable $panel recoveryLayout
-    $layout.Dock='Top';$layout.AutoSize=$true
-    $fitViewport={ $layout.MinimumSize=New-Object Drawing.Size(0,$panel.ClientSize.Height) }.GetNewClosure()
-    $panel.Add_SizeChanged($fitViewport)
-    [void]$layout.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]::AutoSize)))
+    $scroll=New-FortressControl $panel Panel recoveryScroll
+    $scroll.Dock='Fill';$scroll.AutoScroll=$true
+    $layout=New-FortressTable $scroll recoveryLayout
+    $fitViewport={ $layout.MinimumSize=New-Object Drawing.Size(0,$scroll.ClientSize.Height) }.GetNewClosure()
+    $scroll.Add_SizeChanged($fitViewport)
     [void]$layout.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]::AutoSize)))
     [void]$layout.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]::Percent,100)))
     [void]$layout.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]::AutoSize)))
-    [void]$layout.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]::AutoSize)))
-    $toolbar=New-FortressFlow $null snapshotToolbar;$layout.Controls.Add($toolbar,0,0)
-    $load=New-FortressButton $toolbar load 'Refresh backups'
-    $scope=New-FortressControl $toolbar CheckBox scope 'Include old / other devices'
-    $scope.AutoSize=$true;$scope.Dock='None';$scope.Margin=New-Object Windows.Forms.Padding(12,9,0,0);$scope.Checked=$true
-    $snapshotRow=New-FortressTable $null snapshotRow;$snapshotRow.Margin=New-Object Windows.Forms.Padding(0,0,0,12)
-    $snapshotLabel=New-FortressControl $null Label snapshotLabel 'Saved version';$snapshotRow.Controls.Add($snapshotLabel,0,0)
+    $snapshotRow=New-FortressTable $null snapshotRow 2
+    $snapshotRow.ColumnStyles[1].SizeType='AutoSize';$snapshotRow.BackColor=[Drawing.Color]::White
+    $snapshotRow.Padding=New-Object Windows.Forms.Padding(16,12,16,12);$snapshotRow.Margin=New-Object Windows.Forms.Padding(0,0,0,12)
+    $layout.Controls.Add($snapshotRow,0,0)
+    $snapshotLabel=New-FortressControl $null Label snapshotLabel 'Saved version'
+    $snapshotLabel.Font=New-Object Drawing.Font('Segoe UI',12,[Drawing.FontStyle]::Bold)
+    $snapshotRow.Controls.Add($snapshotLabel,0,0)
+    $scope=New-FortressControl $null CheckBox scope 'Include other devices'
+    $scope.AutoSize=$true;$scope.Anchor='Right';$scope.Checked=$true;$snapshotRow.Controls.Add($scope,1,0)
+    $load=New-FortressButton $null load 'Refresh snapshots'
+    $load.Margin=New-Object Windows.Forms.Padding(12,0,0,0);$load.Anchor='Right';$snapshotRow.Controls.Add($load,1,1)
     $versions=New-FortressControl $null ComboBox snapshots
     $versions.DropDownStyle='DropDownList';$versions.DisplayMember='Label';$versions.AccessibleName='Saved backup version'
     $versions.DrawMode='OwnerDrawFixed';$versions.ItemHeight=28
@@ -59,10 +73,10 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
         [Windows.Forms.TextRenderer]::DrawText($event.Graphics,$text,$event.Font,$event.Bounds,$color,([Windows.Forms.TextFormatFlags]::VerticalCenter -bor [Windows.Forms.TextFormatFlags]::EndEllipsis))
         $event.DrawFocusRectangle()
     }.GetNewClosure())
-    $snapshotRow.Controls.Add($versions,0,1);$layout.Controls.Add($snapshotRow,0,1)
+    $versions.Anchor='Left,Right';$versions.Margin=New-Object Windows.Forms.Padding(0);$snapshotRow.Controls.Add($versions,0,1)
     $browser=New-FortressTable $null fileBrowser
     $browser.Dock='Fill';$browser.AutoSize=$false;$browser.BackColor=[Drawing.Color]::White;$browser.Padding=New-Object Windows.Forms.Padding(16)
-    $browser.MinimumSize=New-Object Drawing.Size(0,200);$layout.Controls.Add($browser,0,2)
+    $browser.MinimumSize=New-Object Drawing.Size(0,156);$browser.Margin=New-Object Windows.Forms.Padding(0,0,0,8);$layout.Controls.Add($browser,0,1)
     [void]$browser.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]::AutoSize)))
     [void]$browser.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]::Percent,100)))
     $browserToolbar=New-FortressTable $null browserToolbar 2
@@ -71,31 +85,42 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
     $directory.AutoSize=$false;$directory.AutoEllipsis=$true;$directory.Dock='Fill';$directory.TextAlign='MiddleLeft';$directory.Margin=New-Object Windows.Forms.Padding(0,0,12,0);$browserToolbar.Controls.Add($directory,0,0)
     $browseActions=New-FortressFlow $null browseActions;$browseActions.Margin=New-Object Windows.Forms.Padding(0);$browserToolbar.Controls.Add($browseActions,1,0)
     $up=New-FortressButton $browseActions up 'Up one folder'
-    $enter=New-FortressButton $browseActions enter 'Open folder'
+    $enter=New-FortressButton $browseActions enter 'Open folder';$enter.Margin=New-Object Windows.Forms.Padding(0)
     $fileArea=New-FortressControl $null Panel fileArea;$fileArea.Dock='Fill';$fileArea.Margin=New-Object Windows.Forms.Padding(0);$browser.Controls.Add($fileArea,0,1)
-    $entries=New-FortressControl $fileArea CheckedListBox entries
-    $entries.Dock='Fill';$entries.CheckOnClick=$true;$entries.HorizontalScrollbar=$true;$entries.IntegralHeight=$false;$entries.BorderStyle='None';$entries.BackColor=[Drawing.Color]::White;$entries.ItemHeight=24;$entries.AccessibleName='Files and folders in saved backup'
+    $entries=New-FortressControl $fileArea ListView entries
+    $entries.Dock='Fill';$entries.View='Details';$entries.CheckBoxes=$true;$entries.FullRowSelect=$true
+    $entries.MultiSelect=$false;$entries.HideSelection=$false;$entries.HeaderStyle='Nonclickable'
+    $entries.BorderStyle='None';$entries.AccessibleName='Files and folders in saved backup'
+    [void]$entries.Columns.Add('Name')
+    [void]$entries.Columns.Add('Type',96)
+    [void]$entries.Columns.Add('Size',104,[Windows.Forms.HorizontalAlignment]::Right)
+    $fitColumns={
+        $width=$entries.ClientSize.Width-$entries.Columns[1].Width-$entries.Columns[2].Width
+        $entries.Columns[0].Width=[Math]::Max(120,$width-2)
+    }.GetNewClosure()
+    $entries.Add_ClientSizeChanged($fitColumns)
     $empty=New-FortressControl $fileArea Label emptyFiles "Choose a saved version`n`nFiles and folders will appear here."
     $empty.AutoSize=$false;$empty.Dock='Fill';$empty.TextAlign='MiddleCenter';$empty.ForeColor=[Drawing.ColorTranslator]::FromHtml('#64748B');$empty.BackColor=[Drawing.Color]::White;$empty.BringToFront()
-    $selection=New-FortressTable $null selection 2;$selection.ColumnStyles[1].SizeType='AutoSize';$selection.Margin=New-Object Windows.Forms.Padding(0,8,0,8);$layout.Controls.Add($selection,0,3)
+    $selection=New-FortressTable $null selection 2;$selection.ColumnStyles[1].SizeType='AutoSize';$selection.Margin=New-Object Windows.Forms.Padding(0,8,0,8);$layout.Controls.Add($selection,0,2)
     $selected=New-FortressControl $null Label selected '0 selected'
-    $selected.ForeColor=[Drawing.ColorTranslator]::FromHtml('#64748B');$selected.Anchor='Left,Right';$selection.Controls.Add($selected,0,0)
+    $selected.ForeColor=[Drawing.ColorTranslator]::FromHtml('#4338CA');$selected.Anchor='Left,Right';$selection.Controls.Add($selected,0,0)
     $selectionActions=New-FortressFlow $null selectionActions;$selectionActions.Margin=New-Object Windows.Forms.Padding(0);$selection.Controls.Add($selectionActions,1,0)
     $more=New-FortressButton $selectionActions more 'Load more'
     $clear=New-FortressButton $selectionActions clear 'Clear selection'
-    $clear.MinimumSize=New-Object Drawing.Size(0,28);$clear.Padding=New-Object Windows.Forms.Padding(10,2,10,2)
+    $clear.Margin=New-Object Windows.Forms.Padding(0);$clear.MinimumSize=New-Object Drawing.Size(0,28);$clear.Padding=New-Object Windows.Forms.Padding(10,2,10,2)
     $restoreActions=New-FortressFlow $null restoreActions;$restoreActions.Margin=New-Object Windows.Forms.Padding(0,8,0,0);$selection.Controls.Add($restoreActions,0,1);$selection.SetColumnSpan($restoreActions,2)
     $restore=New-FortressButton $restoreActions restore 'Restore selected' primary
     $all=New-FortressButton $restoreActions restoreAll 'Restore entire backup'
-    $operation=New-FortressCard $null operation;$operation.Margin=New-Object Windows.Forms.Padding(0);$operation.Padding=New-Object Windows.Forms.Padding(12);$layout.Controls.Add($operation,0,4)
-    $activity=New-FortressControl $null Label activity 'Ready when you are'
-    $activity.Font=New-Object Drawing.Font('Segoe UI',11,[Drawing.FontStyle]::Bold);$operation.Controls.Add($activity,0,0)
-    $status=New-FortressControl $null TextBox status 'A backup creates a snapshot: a saved version of your files. Restores go to a new folder, keeping original files safe.'
-    $status.Multiline=$true;$status.ReadOnly=$true;$status.ScrollBars='Vertical';$status.AccessibleName='Restore status';$status.BorderStyle='None';$status.BackColor=[Drawing.Color]::White;$status.Height=40;$status.TabStop=$false;$operation.Controls.Add($status,0,1)
+    $operation=New-FortressCard $panel operation
+    $operation.Dock='Bottom';$operation.Padding=New-Object Windows.Forms.Padding(16,12,16,12)
+    $activity=New-FortressControl $null Label activity 'Ready'
+    $activity.Font=New-Object Drawing.Font('Segoe UI',12,[Drawing.FontStyle]::Bold);$operation.Controls.Add($activity,0,0)
+    $status=New-FortressControl $null TextBox status 'Choose a saved version to browse files.'
+    $status.Multiline=$true;$status.ReadOnly=$true;$status.AccessibleName='Restore status';$status.BorderStyle='None';$status.BackColor=[Drawing.Color]::White;$status.Height=44;$status.Margin=New-Object Windows.Forms.Padding(0);$status.TabStop=$false;$operation.Controls.Add($status,0,1)
     $backupProgress=New-FortressControl $null ProgressBar backupProgress
-    $backupProgress.Height=6;$backupProgress.Maximum=1000;$backupProgress.Visible=$false;$backupProgress.AccessibleName='Backup progress';$operation.Controls.Add($backupProgress,0,2)
+    $backupProgress.Height=10;$backupProgress.Maximum=1000;$backupProgress.Visible=$false;$backupProgress.AccessibleName='Backup progress';$operation.Controls.Add($backupProgress,0,2)
     $progressText=New-FortressControl $null Label progressText
-    $progressText.Visible=$false;$progressText.ForeColor=[Drawing.ColorTranslator]::FromHtml('#64748B');$progressText.AccessibleName='Backup progress details';$operation.Controls.Add($progressText,0,3)
+    $progressText.Visible=$false;$progressText.ForeColor=[Drawing.ColorTranslator]::FromHtml('#4338CA');$progressText.AccessibleName='Backup progress details';$operation.Controls.Add($progressText,0,3)
     $operationActions=New-FortressFlow $null operationActions;$operationActions.Margin=New-Object Windows.Forms.Padding(0);$operation.Controls.Add($operationActions,0,4)
     $cancel=New-FortressButton $operationActions cancel 'Cancel operation'
     $open=New-FortressButton $operationActions open 'Open restored folder'
@@ -103,10 +128,14 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
     $setEnabled={param([bool]$enabled)
         $enabled=$enabled -and !$r.Worker -and (!$r.Job -or $r.Job.state -notin @('pending','running'))
         $configured=Test-Path -LiteralPath (Join-Path $env:ProgramData 'FortressBackup\agent.json')
-        $load.Enabled=$enabled -and $configured;$backup.Enabled=$enabled -and $configured -and !$SetupState.Worker;$scope.Enabled=$enabled;$versions.Enabled=$enabled -and $versions.Items.Count -gt 0
+        $load.Enabled=$enabled -and $configured;$scope.Enabled=$load.Enabled
+        $backup.Visible=$configured
+        $backup.Enabled=$enabled -and $configured -and !$SetupState.Worker -and !$SetupState.FoldersChanged -and !$SetupState.ConnectionChanged
+        $versions.Enabled=$enabled -and $versions.Items.Count -gt 0
         $up.Enabled=$enabled -and $r.Snapshot -and $r.Directory -ne '/'
         $more.Enabled=$enabled -and $r.More
-        $entries.Enabled=$enabled;$clear.Enabled=$enabled -and $r.Selected.Count -gt 0;$enter.Enabled=$enabled -and $entries.SelectedIndex -ge 0 -and $r.Entries.Count -gt $entries.SelectedIndex -and $r.Entries[$entries.SelectedIndex].type -eq 'dir'
+        $entries.Enabled=$enabled;$clear.Enabled=$enabled -and $r.Selected.Count -gt 0
+        $enter.Enabled=$enabled -and $entries.SelectedItems.Count -eq 1 -and $entries.SelectedItems[0].Tag.type -eq 'dir'
         $restore.Enabled=$enabled -and $r.Snapshot -and $r.Selected.Count -gt 0 -and $r.Selected.Count -le 100
         $all.Enabled=$enabled -and !!$r.Snapshot
         $cancel.Enabled=!!$r.Job -and $r.Job.state -in @('pending','running') -and !$r.Worker
@@ -116,59 +145,81 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
         $browserToolbar.Visible=!!$r.Snapshot
         $selection.Visible=!!$r.Snapshot -or $r.More
         $restoreActions.Visible=!!$r.Snapshot
-        $clear.Visible=!!$r.Snapshot;$selected.Visible=!!$r.Snapshot
+        $clear.Visible=$r.Selected.Count -gt 0;$selected.Visible=!!$r.Snapshot
+        $selected.Text=if($r.Selected.Count -gt 100){"$($r.Selected.Count) selected. Reduce to 100 to restore."}else{"$($r.Selected.Count) selected"}
         $empty.Visible=$entries.Items.Count -eq 0
-        $entries.Visible=!$empty.Visible
+        $entries.Visible=$entries.Items.Count -gt 0
         if($empty.Visible){$empty.BringToFront()}
-        if(!$configured){$empty.Text="Connect this laptop first`n`nOpen Device settings, choose folders, then Save and connect."}
+        if(!$configured){$empty.Text="Connect this device first`n`nOpen Device settings, choose folders, then Save and connect."}
     }.GetNewClosure()
     $SetupState.RecoveryRefresh=$setEnabled
-    $scope.Add_CheckedChanged({$r.AllDevices=$scope.Checked;$r.Snapshot='';$r.Selected.Clear();$selected.Text='0 selected.';$versions.Items.Clear();$entries.Items.Clear(); & $setEnabled $true}.GetNewClosure())
     $start={param([string]$operation,$request)
         if($SetupState.Worker -or $r.Worker -or ($r.Job -and $r.Job.state -in @('pending','running'))){return}
         if($operation -in @('snapshots','files','restore')){$request.allDevices=$r.AllDevices}
         $r.Operation=$operation;$r.Request=$request;$r.Job=$null;$r.RestorePath=''
-        $activity.Text=switch($operation){'snapshots'{'Loading backups'} 'files'{'Loading files'} 'backup'{'Backing up this laptop'} 'restore'{'Restoring files'}}
-        $status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#334155')
-        $empty.Text=$activity.Text+"...`n`nYou can follow the operation on the dashboard."
+        $activity.Text=switch($operation){'snapshots'{'Loading backups'} 'files'{'Loading files'} 'backup'{'Backing up this device'} 'restore'{'Restoring files'}}
+        $status.ScrollBars='None';$status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#334155')
+        if($operation -in @('snapshots','files')){$empty.Text=$activity.Text+'...'}
         $status.Text='Contacting the controller...'; & $setEnabled $false
         $r.Worker=[PowerShell]::Create()
         [void]$r.Worker.AddScript($invokeAPI.ToString()).AddArgument('request').AddArgument(@{operation=$operation;request=$request})
         $r.Pending=$r.Worker.BeginInvoke();$SetupState.RecoveryWorker=$true
     }.GetNewClosure()
     $browse={param([string]$path)
-        $r.Directory=$path;$directory.Text='Folder: '+$path;$r.Entries=@();$r.Offset=0;$r.More=$false;$entries.Items.Clear()
+        $r.Directory=$path;$directory.Text='Folder: '+$path;$r.Offset=0;$r.More=$false;$entries.Items.Clear()
         & $start 'files' @{snapshotId=$r.Snapshot;directory=$path;offset=0}
     }.GetNewClosure()
-    $load.Add_Click({
-        $r.Snapshot='';$r.Selected.Clear();$selected.Text='0 selected.';$r.Snapshots=@();$r.Entries=@();$r.Offset=0;$r.More=$false
+    $resetSnapshots={
+        $r.Snapshot='';$r.Selected.Clear();$r.Offset=0;$r.More=$false
         $versions.Items.Clear();$entries.Items.Clear()
+    }.GetNewClosure()
+    $SetupState.ResetSnapshots=$resetSnapshots
+    $scope.Add_CheckedChanged({
+        $r.AllDevices=$scope.Checked
+        & $resetSnapshots
+        $empty.Text='Click Refresh snapshots to load backups for these devices.'
+        $activity.Text='Device filter changed';$status.Text=$empty.Text
+        $status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#334155');$status.ScrollBars='None'
+        & $setEnabled $true
+    }.GetNewClosure())
+    $load.Add_Click({
+        & $resetSnapshots
         & $start 'snapshots' @{offset=0}
     }.GetNewClosure())
     $backup.Add_Click({ & $start 'backup' @{} }.GetNewClosure())
     $versions.Add_SelectionChangeCommitted({
-        if($versions.SelectedItem){$r.Snapshot=$versions.SelectedItem.Id;$r.Selected.Clear();$selected.Text='0 selected.'; & $browse '/'}
+        if($versions.SelectedItem){$r.Snapshot=$versions.SelectedItem.Id;$r.Selected.Clear(); & $browse '/'}
     }.GetNewClosure())
-    $entries.Add_ItemCheck({param($sender,$event)
-        if($event.Index -lt $r.Entries.Count){
-            $path=[string]$r.Entries[$event.Index].path
-            if($event.NewValue -eq [Windows.Forms.CheckState]::Checked){[void]$r.Selected.Add($path)}else{[void]$r.Selected.Remove($path)}
-            $selected.Text=[string]$r.Selected.Count+' selected. Use Open folder to browse.'
-            & $setEnabled (!$r.Worker -and (!$r.Job -or $r.Job.state -notin @('pending','running')))
-        }
+    $entries.Add_ItemChecked({param($sender,$event)
+        $item=$event.Item
+        if(!$item.Tag){return}
+        if($item.Checked){[void]$r.Selected.Add($item.Tag.path)}else{[void]$r.Selected.Remove($item.Tag.path)}
+        & $setEnabled (!$r.Worker)
     }.GetNewClosure())
     $entries.Add_SelectedIndexChanged({ & $setEnabled (!$r.Worker) }.GetNewClosure())
     $enter.Add_Click({
-        if($entries.SelectedIndex -ge 0 -and $r.Entries[$entries.SelectedIndex].type -eq 'dir'){ & $browse ([string]$r.Entries[$entries.SelectedIndex].path)}
+        if($entries.SelectedItems.Count -eq 1 -and $entries.SelectedItems[0].Tag.type -eq 'dir'){
+            & $browse $entries.SelectedItems[0].Tag.path
+        }
+    }.GetNewClosure())
+    $entries.Add_KeyDown({param($sender,$event)
+        if($event.KeyCode -eq 'Enter' -and $enter.Enabled){$event.SuppressKeyPress=$true;$enter.PerformClick()}
+        if($event.KeyCode -eq 'Back' -and $up.Enabled){$event.SuppressKeyPress=$true;$up.PerformClick()}
     }.GetNewClosure())
     $up.Add_Click({$path=$r.Directory.Substring(0,$r.Directory.LastIndexOf('/'));if(!$path){$path='/'}; & $browse $path}.GetNewClosure())
     $more.Add_Click({
         if($r.Snapshot){ & $start 'files' @{snapshotId=$r.Snapshot;directory=$r.Directory;offset=$r.Offset}}
         else{ & $start 'snapshots' @{offset=$r.Offset}}
     }.GetNewClosure())
-    $clear.Add_Click({$r.Selected.Clear();for($i=0;$i -lt $entries.Items.Count;$i++){$entries.SetItemChecked($i,$false)};$selected.Text='0 selected.'; & $setEnabled $true}.GetNewClosure())
+    $clear.Add_Click({$r.Selected.Clear();foreach($item in $entries.Items){$item.Checked=$false}; & $setEnabled $true}.GetNewClosure())
     $restore.Add_Click({if($r.Selected.Count -gt 0 -and $r.Selected.Count -le 100){ & $start 'restore' @{snapshotId=$r.Snapshot;paths=@($r.Selected)}}}.GetNewClosure())
-    $all.Add_Click({if($r.Snapshot){ & $start 'restore' @{snapshotId=$r.Snapshot}}}.GetNewClosure())
+    $all.Add_Click({
+        if(!$r.Snapshot){return}
+        $message="Restore all files from $($versions.SelectedItem.Label)?`n`nThis includes unchecked files and folders. The copy will use space on this device. Original files stay in place."
+        if([Windows.Forms.MessageBox]::Show($Form,$message,'Restore entire backup','YesNo','Question','Button2') -eq 'Yes'){
+            & $start 'restore' @{snapshotId=$r.Snapshot}
+        }
+    }.GetNewClosure())
     $open.Add_Click({
         $base=[IO.Path]::GetFullPath((Join-Path $env:ProgramData 'FortressBackup\restores'))+'\'
         $target=[IO.Path]::GetFullPath($r.RestorePath)
@@ -182,59 +233,82 @@ function Add-RecoveryPanel($Form,$SetupState,$Content,$BackupButton){
                 $output=$r.Worker.EndInvoke($r.Pending)
                 if($r.Worker.Streams.Error.Count -gt 0){throw $r.Worker.Streams.Error[0].Exception}
                 $r.Job=([string]$output[0] | ConvertFrom-Json)
-                $status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#334155')
+                $status.ScrollBars='None';$status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#334155')
                 $SetupState.ConnectionLabel.Text='Connected';$SetupState.ConnectionLabel.ForeColor=[Drawing.ColorTranslator]::FromHtml('#86EFAC')
-                $activity.Text=if($r.Job.state -eq 'pending'){'Waiting for the laptop agent'}elseif($r.Job.state -eq 'running'){switch($r.Operation){'backup'{'Backup in progress'} 'restore'{'Restoring files'} default{'Loading saved backups'}}}else{'Ready'}
-                $backupProgress.Visible=$r.Operation -eq 'backup' -and $r.Job.state -in @('pending','running')
-                $progressText.Visible=$backupProgress.Visible
-                if($backupProgress.Visible){
+                $activity.Text=if($r.Job.state -eq 'pending'){'Waiting for the device'}elseif($r.Job.state -eq 'running'){switch($r.Operation){'backup'{'Backup in progress'} 'restore'{'Restoring files'} default{'Loading saved backups'}}}else{'Ready'}
+                $showProgress=$r.Operation -eq 'backup' -and $r.Job.state -in @('pending','running')
+                $backupProgress.Visible=$showProgress;$progressText.Visible=$showProgress
+                if($showProgress){
                     $p=$r.Job.progress
                     if($p -and $p.totalBytes -gt 0){
                         $backupProgress.Style='Blocks';$backupProgress.Value=[Math]::Min(999,[int]($p.percentDone*1000))
-                        $progressText.Text=if($p.percentDone -ge 1){'Finalizing backup...'}else{('{0:P1} - {1:N0} of {2:N0} bytes - {3:N0} files' -f ([Math]::Min(0.999,[double]$p.percentDone)),$p.bytesDone,$p.totalBytes,$p.filesDone)}
-                        if(([datetime]::UtcNow-([datetime]$p.updatedAt).ToUniversalTime()).TotalSeconds -gt 20){$progressText.Text+=' - progress updates delayed'}elseif($p.secondsRemaining -gt 0){$progressText.Text+=(' - about {0:N0}s remaining' -f $p.secondsRemaining)}
+                        $progressText.Text=if($p.percentDone -ge 1){'Finalizing backup...'}else{'{0:P1}   |   {1} of {2}   |   {3:N0} files' -f ([Math]::Min(0.999,[double]$p.percentDone)),(& $formatBytes $p.bytesDone),(& $formatBytes $p.totalBytes),$p.filesDone}
+                        if(([datetime]::UtcNow-([datetime]$p.updatedAt).ToUniversalTime()).TotalSeconds -gt 20){$progressText.Text+=' - progress updates delayed'}elseif($p.secondsRemaining -gt 0){
+                            $remaining=if($p.secondsRemaining -lt 60){"$($p.secondsRemaining) sec"}else{"$([Math]::Ceiling($p.secondsRemaining / 60)) min"}
+                            $progressText.Text+="   |   About $remaining left"
+                        }
                     }else{$backupProgress.Style='Marquee';$progressText.Text='Waiting for measured progress. No percentage has been reported.'}
                 }
-                $status.Text=$r.Operation+': '+$r.Job.state
-                if($r.Job.state -eq 'pending'){$status.Text+=' - waiting for the laptop agent. See Managed Clients for current activity.'}
+                $status.Text=if($r.Job.state -eq 'pending'){'The request is queued. Check Managed Clients for activity.'}
+                    elseif($r.Operation -eq 'backup'){'Keep this device on until the backup finishes.'}
+                    elseif($r.Operation -eq 'restore'){'Restoring to a new folder. Your original files are unchanged.'}
+                    else{'Retrieving the saved data from your repository...'}
                 if($r.Job.cancelRequested){$status.Text='Cancellation requested; waiting for the agent to stop.'}
-                if($r.Job.state -eq 'canceled'){$status.Text='Operation canceled. Original files are preserved.'}
+                if($r.Job.state -eq 'canceled'){
+                    $status.Text='Operation canceled. Original files are preserved.'
+                    $empty.Text='Refresh snapshots to browse saved files.'
+                }
                 if($r.Job.state -eq 'failed'){throw [string]$r.Job.message}
                 if($r.Job.state -eq 'success'){
                     $activity.Text='Ready';$data=$r.Job.result
                     if($r.Operation -eq 'snapshots'){
                         if(!$data -or !$data.PSObject.Properties['snapshots']){throw 'Update the app, then Save and connect to enable browsing.'}
                         foreach($s in @($data.snapshots)){
-                            [void]$versions.Items.Add([pscustomobject]@{Id=$s.id;Label=([datetime]$s.time).ToLocalTime().ToString('g')+' / '+$s.id.Substring(0,8)+' / '+$s.hostname})
+                            [void]$versions.Items.Add([pscustomobject]@{Id=$s.id;Label=([datetime]$s.time).ToLocalTime().ToString('f')+'   |   '+$s.hostname+'   |   '+$s.id.Substring(0,8)})
                         }
                         $r.Offset=$versions.Items.Count;$r.More=[bool]$data.hasMore
                         $empty.Text=if(!$versions.Items.Count){"No saved backups yet`n`nUse Backup now to create your first saved version."}else{"Choose a saved version`n`nThen browse folders or restore the entire backup."}
                         $status.Text=if(!$versions.Items.Count){'No snapshots found in the selected scope. Use Backup now to create the first saved version.'}else{[string]$versions.Items.Count+' snapshots loaded. Choose a saved version to browse files.'}
                     }elseif($r.Operation -eq 'files'){
-                        foreach($entry in @($data.entries)){
-                            $r.Entries+=@($entry)
-                            $label=[string]$entry.name;if($entry.type -eq 'dir'){$label+='/'}
-                            [void]$entries.Items.Add($label,$r.Selected.Contains([string]$entry.path))
-                        }
-                        $r.Offset=$r.Entries.Count;$r.More=[bool]$data.hasMore
+                        $entries.BeginUpdate()
+                        try{
+                            foreach($entry in @($data.entries)){
+                                $item=New-Object Windows.Forms.ListViewItem
+                                $item.Text=[string]$entry.name;$item.Tag=$entry
+                                $kind=switch($entry.type){'dir'{'Folder'} 'symlink'{'Link'} default{'File'}}
+                                $size=if($entry.type -eq 'file' -and $null -ne $entry.size){& $formatBytes $entry.size}else{''}
+                                [void]$item.SubItems.Add($kind)
+                                [void]$item.SubItems.Add($size)
+                                $item.Checked=$r.Selected.Contains([string]$entry.path)
+                                [void]$entries.Items.Add($item)
+                            }
+                        }finally{$entries.EndUpdate()}
+                        $r.Offset=$entries.Items.Count;$r.More=[bool]$data.hasMore
                         $empty.Text="This folder is empty`n`nUse Up one folder to keep browsing."
-                        $status.Text='Select files or folders to restore. Checked folders include their contents.'
+                        $activity.Text='Browse files'
+                        $status.Text='Enter opens a folder. Backspace goes up. Checking a folder includes its contents.'
                     }elseif($r.Operation -eq 'restore'){
                         $r.RestorePath=[string]$data.restorePath
                         $activity.Text='Restore finished'
-                        $status.Text='Restored to: '+$r.RestorePath
+                        $status.ScrollBars='Vertical';$status.Text='Restored to: '+$r.RestorePath
                     }elseif($r.Operation -eq 'backup'){
                         $activity.Text='Backup saved'
+                        $empty.Text='Refresh snapshots to view the new saved version.'
                         $status.Text='Backup saved. Refresh snapshots to view the new saved version.'
                     }
                 }
             }catch{
-                $activity.Text='Could not finish';$status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#B42318')
+                $backupProgress.Visible=$false;$progressText.Visible=$false
+                $activity.Text='Could not finish';$status.ScrollBars='Vertical';$status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#B42318')
                 $status.Text=(& $errorMessage $_)
-                $panel.ScrollControlIntoView($operation)
-                $empty.Text="No files loaded`n`nResolve the message below, then refresh backups."
+                $empty.Text="No files loaded`n`nCheck the message below, then refresh snapshots."
             }
-            finally{$r.Worker.Dispose();$r.Worker=$null;$r.Pending=$null;$SetupState.RecoveryWorker=$false;$r.NextPoll=[datetime]::UtcNow.AddSeconds(2); & $setEnabled (!$r.Job -or $r.Job.state -notin @('pending','running'));if($r.Operation -in @('backup','restore')){$panel.ScrollControlIntoView($operation)}elseif($r.Job -and $r.Job.state -eq 'success'){$panel.AutoScrollPosition=[Drawing.Point]::Empty}}
+            finally{
+                $r.Worker.Dispose();$r.Worker=$null;$r.Pending=$null;$SetupState.RecoveryWorker=$false
+                $r.NextPoll=[datetime]::UtcNow.AddSeconds(2)
+                & $setEnabled (!$r.Job -or $r.Job.state -notin @('pending','running'))
+                if($r.Job -and $r.Operation -in @('snapshots','files') -and $r.Job.state -eq 'success'){$scroll.AutoScrollPosition=[Drawing.Point]::Empty}
+            }
         }
         if(!$r.Worker -and $r.Job -and $r.Job.state -in @('pending','running') -and [datetime]::UtcNow -ge $r.NextPoll){
             $r.Worker=[PowerShell]::Create()

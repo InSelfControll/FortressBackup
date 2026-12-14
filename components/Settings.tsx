@@ -52,34 +52,34 @@ export const Settings: React.FC<SettingsProps> = ({
         <div className="space-y-8 animate-fade-in">
             <div className="flex justify-between items-center">
                 <div>
-                    <h2 className="text-2xl font-black text-white tracking-tight">System Configuration</h2>
-                    <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest mt-1">Fortress Control Parameters</p>
+                    <h2 className="text-2xl font-semibold tracking-tight">System configuration</h2>
+                    <p className="text-sm text-slate-400 mt-1">Manage sign-in, security, data, and integrations.</p>
                 </div>
             </div>
 
             {/* Tabs */}
-            <div aria-label="Settings sections" className="flex overflow-x-auto gap-2 p-2 bg-slate-900/40 rounded-2xl border border-slate-800/50">
+            <div role="group" aria-label="Settings sections" className="flex flex-wrap gap-1.5">
                 {tabs.map((tab) => {
                     const Icon = tab.icon;
                     const isActive = activeTab === tab.id;
                     return (
                         <button
-                            key={tab.id}
+                            key={tab.id} aria-pressed={isActive}
                             onClick={() => setActiveTab(tab.id as SettingsTab)}
-                            className={`flex shrink-0 items-center gap-3 px-4 sm:px-5 py-3 rounded-xl transition-all ${isActive
-                                ? 'bg-indigo-600/10 text-indigo-400 border border-indigo-500/20'
-                                : 'text-slate-500 hover:text-slate-300 hover:bg-slate-800/40'
+                            className={`flex items-center gap-2 px-3 py-2.5 rounded-lg transition-colors ${isActive
+                                ? 'bg-indigo-500/20 text-indigo-200 ring-1 ring-inset ring-indigo-400/20'
+                                : 'text-slate-300 hover:bg-slate-800'
                                 }`}
                         >
                             <Icon size={18} />
-                            <span className="text-xs font-bold uppercase tracking-wider">{tab.label}</span>
+                            <span className="text-sm font-medium">{tab.label}</span>
                         </button>
                     );
                 })}
             </div>
 
             {/* Tab Content */}
-            <div className="bg-slate-900/40 backdrop-blur-md border border-slate-800/60 rounded-2xl sm:rounded-[2.5rem] min-w-0 p-4 sm:p-10">
+            <div className="card">
                 {activeTab === 'ai' && (
                     <AIConfigTab config={aiConfig} onUpdate={onUpdateAIConfig} />
                 )}

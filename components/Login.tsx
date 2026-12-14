@@ -160,11 +160,11 @@ export const Login: React.FC<LoginProps> = ({ onLogin, ssoConfig, authMode: prop
   const providerName = ssoConfig?.provider === 'google' ? 'Google' : ssoConfig?.provider === 'github' ? 'GitHub' : 'Enterprise SSO';
 
   return (
-    <div className="h-dvh overflow-y-auto flex px-4 py-8" style={{ backgroundColor: 'var(--color-bg-primary)' }}>
+    <div className="h-dvh overflow-y-auto flex px-4 py-8 bg-[radial-gradient(ellipse_at_top,#1e2850,transparent_65%)]" style={{ backgroundColor: 'var(--color-bg-primary)' }}>
       <div className="w-full max-w-sm m-auto shrink-0 animate-fade-in">
         {/* Logo */}
         <div className="text-center mb-8">
-          <div className="w-16 h-16 rounded-xl flex items-center justify-center mx-auto mb-4" style={{ backgroundColor: 'var(--color-accent-primary)' }}>
+          <div className="brand-mark !w-14 !h-14 mx-auto mb-4">
             <ShieldCheck size={32} className="text-white" />
           </div>
           <h1 className="text-2xl font-bold mb-1" style={{ color: 'var(--color-text-primary)' }}>Fortress Backup</h1>
@@ -174,7 +174,7 @@ export const Login: React.FC<LoginProps> = ({ onLogin, ssoConfig, authMode: prop
         {/* Login Card */}
         <div className="p-6 rounded-xl" style={{ backgroundColor: 'var(--color-bg-secondary)', border: '1px solid var(--color-border-subtle)' }}>
           {error && (
-            <div className="p-3 rounded-lg mb-4 text-sm" style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.2)', color: 'var(--color-error)' }}>
+            <div role="alert" className="p-3 rounded-lg mb-4 text-sm" style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.2)', color: 'var(--color-error)' }}>
               {error}
             </div>
           )}
@@ -221,11 +221,11 @@ export const Login: React.FC<LoginProps> = ({ onLogin, ssoConfig, authMode: prop
                 </p>
               )}
               <div>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--color-text-secondary)' }}>Email</label>
+                <label htmlFor="login-email" className="block text-sm font-medium mb-1.5" style={{ color: 'var(--color-text-secondary)' }}>Email</label>
                 <div className="relative">
                   <Mail size={16} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--color-text-muted)' }} />
                   <input
-                    type="email"
+                    type="email" id="login-email" autoComplete="username"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="admin@company.com"
@@ -237,11 +237,11 @@ export const Login: React.FC<LoginProps> = ({ onLogin, ssoConfig, authMode: prop
               </div>
 
               <div>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--color-text-secondary)' }}>Password</label>
+                <label htmlFor="login-password" className="block text-sm font-medium mb-1.5" style={{ color: 'var(--color-text-secondary)' }}>Password</label>
                 <div className="relative">
                   <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--color-text-muted)' }} />
                   <input
-                    type="password"
+                    type="password" id="login-password" autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"

@@ -7,7 +7,7 @@ $ErrorActionPreference='Stop'
 function Save-TestWindow($Window,[string]$Name){
     $Window.PerformLayout();[Windows.Forms.Application]::DoEvents()
     # Capture the top of the scrollable page consistently, including at larger text.
-    $recoveryView=$Window.Controls.Find('recovery',$true)[0]
+    $recoveryView=$Window.Controls.Find('recoveryScroll',$true)[0]
     if($recoveryView -and $recoveryView.Visible){$recoveryView.AutoScrollPosition=[Drawing.Point]::Empty}
     [Windows.Forms.Application]::DoEvents()
     $image=New-Object Drawing.Bitmap($Window.Width,$Window.Height)
@@ -184,6 +184,7 @@ try {
         if(!$window.Tag.Profile){throw ('GUI connection failed: '+$window.Controls.Find('status',$true)[0].Text)}
         if($window.Controls.Find('repository',$true)[0].Text -notmatch 'Saved storage / Saved repository'){throw 'GUI did not display the saved repository'}
         if($window.Controls.Find('install',$true)[0].Enabled -or !$window.Controls.Find('addFolder',$true)[0].Enabled){throw 'GUI allowed installation without folders'}
+        if($window.Controls.Find('folders',$true)[0].Visible -or $window.Controls.Find('folderHint',$true)[0].Text -notmatch 'Add folder'){throw 'Missing instructions for an empty folder list'}
         Save-TestWindow $window 'fortress-setup-gui.png'
         Assert-TestLayout $window
         [void]$window.Controls.Find('folders',$true)[0].Items.Add($root)
@@ -210,6 +211,13 @@ try {
         while(!$window.Tag.Profile -and (Get-Date) -lt $deadline){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 50}
         if(!$window.Tag.Profile){throw ('Saved enrollment did not reconnect automatically: '+$window.Controls.Find('status',$true)[0].Text)}
         if(!$window.Tag.Profile.runtimeUpdated){throw 'New app did not update the older SYSTEM runtime automatically'}
+        if(!$window.Controls.Find('folders',$true)[0].Visible -or $window.Controls.Find('folderLabel',$true)[0].Text -ne 'Backup folders (1)'){throw 'Saved folder count is missing'}
+        $window.Controls.Find('folders',$true)[0].SelectedIndex=0
+        $window.Controls.Find('removeFolder',$true)[0].PerformClick()
+        $undo=$window.Controls.Find('undoFolders',$true)[0]
+        if(!$undo.Visible -or $window.Controls.Find('backupNow',$true)[0].Enabled){throw 'Unsaved folders must block manual backup'}
+        $undo.PerformClick()
+        if($undo.Visible -or $window.Controls.Find('folders',$true)[0].Items[0] -ne $root -or !$window.Controls.Find('backupNow',$true)[0].Enabled){throw 'Undo did not restore saved backup folders'}
         if((Get-FileHash -LiteralPath (Join-Path $installed 'restic.exe') -Algorithm SHA256).Hash -ne $resticHash){throw 'Background runtime is still from the older app'}
         if((Get-Content -LiteralPath $installedCfg -Raw | ConvertFrom-Json).sources[0] -ne $root){throw 'Automatic runtime upgrade changed backup folders'}
         $window.Close()
@@ -257,11 +265,20 @@ try {
         $window.ClientSize=New-Object Drawing.Size(860,640)
         Save-TestWindow $window 'fortress-recovery-compact.png'
         Assert-TestLayout $window
+        $footer=$recovery.Controls.Find('operation',$true)[0]
+        if(!$footer.Visible -or $footer.Bottom -ne $recovery.ClientSize.Height -or $recovery.Controls.Find('recoveryScroll',$true)[0].Bottom -gt $footer.Top){throw 'Recovery status must stay visible below the file browser'}
         $window.Font=New-Object Drawing.Font('Segoe UI',14)
         Save-TestWindow $window 'fortress-recovery-large-text.png'
         Assert-TestLayout $window
         $window.Font=New-Object Drawing.Font('Segoe UI',10);$window.ClientSize=$normalSize
-        $recovery.Controls.Find('entries',$true)[0].SetItemChecked(0,$true)
+        $item=$recovery.Controls.Find('entries',$true)[0].Items[0]
+        if($item.SubItems[1].Text -ne 'File' -or $item.SubItems[2].Text -ne '7 B'){throw 'File details missing'}
+        $item.Selected=$true
+        if($item.Checked -or $recovery.Controls.Find('restore',$true)[0].Enabled){throw 'Browsing also checked the file for restore'}
+        $item.Checked=$true
+        $window.Controls.Find('deviceSettings',$true)[0].PerformClick()
+        $window.Controls.Find('backups',$true)[0].PerformClick()
+        if(!$item.Checked -or $recovery.Controls.Find('selected',$true)[0].Text -ne '1 selected'){throw 'Navigation lost the restore selection'}
         if(!$recovery.Controls.Find('restore',$true)[0].Enabled){throw 'GUI did not enable selected-file restore'}
         $recovery.Controls.Find('restore',$true)[0].PerformClick()
         Wait-RecoveryUI {$recovery.Controls.Find('status',$true)[0].Text -like 'Restored to:*' -and $recovery.Controls.Find('open',$true)[0].Enabled}
@@ -269,6 +286,7 @@ try {
         if($recovery.Visible){throw 'Configuration did not return in the same window'}
         $window.Controls.Find('backupNow',$true)[0].PerformClick()
         Wait-RecoveryUI {$recovery.Controls.Find('backupProgress',$true)[0].Visible -and $recovery.Controls.Find('backupProgress',$true)[0].Value -eq 420}
+        if($recovery.Controls.Find('progressText',$true)[0].Text -notmatch '42 B of 100 B'){throw 'Measured backup sizes missing'}
         Wait-RecoveryUI {$recovery.Controls.Find('status',$true)[0].Text -like 'Backup saved.*' -and $window.Controls.Find('backupNow',$true)[0].Enabled}
         $window.Close()
     }finally{if(!$window.IsDisposed){$window.Dispose()}}

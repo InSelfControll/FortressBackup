@@ -368,3 +368,39 @@ test('cloud sign-in setup saves app registrations, redacts secrets, and requires
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
  }
 });
+
+test('dashboard routes directly to failed jobs, searches all jobs, and clears unrelated searches', async ({page}) => {
+    const jobs = Array.from({length: 7}, (_, i) => ({
+        id: 'entry-' + i, name: 'Nightly ' + i, tool: 'Restic', priority: 'Medium',
+        status: i === 1 ? 'Failed' : 'Success', lastRun: new Date(2026, 5, i + 1).toISOString(),
+    }));
+    await page.route('**/api/jobs', route => route.fulfill({json: jobs}));
+    await page.reload();
+    const recent = page.getByRole('region', {name:'Recent jobs'});
+    await expect(recent.getByText('Nightly 6')).toBeVisible();
+    await expect(recent.getByText('Nightly 0')).toHaveCount(0);
+    await page.getByRole('button', {name:'Review failures'}).click();
+    await expect(page.getByLabel('Job status')).toHaveValue('Failed');
+    await expect(page.getByRole('heading', {name:'Nightly 1'})).toBeVisible();
+    await expect(page.getByRole('heading', {name:'Nightly 6'})).toHaveCount(0);
+    await page.getByRole('button', {name:'Reset filters'}).click();
+    await expect(page.getByRole('heading', {name:'Nightly 6'})).toBeVisible();
+
+    await go(page,'Dashboard');
+    const search = page.getByRole('textbox', {name:'Search', exact:true});
+    await search.fill('no such job');
+    await expect(recent).toContainText('No jobs match your search');
+    await page.getByRole('button', {name:'Clear search'}).click();
+    await expect(search).toBeFocused();
+    await search.fill('nightly 0');
+    await recent.getByText('Nightly 0').click();
+    await expect(search).toHaveValue('Nightly 0');
+    await expect(page.getByRole('heading', {name:'Nightly 0'})).toBeVisible();
+    await go(page,'Systems');
+    await expect(search).toHaveValue('');
+    await search.fill('no such system');
+    await expect(page.getByText(/No systems match/)).toBeVisible();
+    await search.press('Escape');
+    await expect(search).toHaveValue('');
+    await expect(page.getByTitle('Edit System').first()).toBeVisible();
+});

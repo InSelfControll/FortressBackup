@@ -1,7 +1,7 @@
 {
   "name": "fortress-backup-manager",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "concurrently -n api,web -c blue,green \"bun --watch server/index.ts\" \"vite\"",

@@ -10,27 +10,27 @@
 :root {
   /* --- Color Palette --- */
   /* Neutrals (Slate) */
-  --color-bg-primary: #0a0f1a;
-  --color-bg-secondary: #111827;
-  --color-bg-tertiary: #1f2937;
+  --color-bg-primary: #090f1c;
+  --color-bg-secondary: #121c2e;
+  --color-bg-tertiary: #243149;
   --color-bg-elevated: #263044;
 
   --color-border-default: #374151;
-  --color-border-subtle: #1f2937;
+  --color-border-subtle: #243149;
 
   --color-text-primary: #f9fafb;
-  --color-text-secondary: #9ca3af;
-  --color-text-muted: #6b7280;
+  --color-text-secondary: #c1cbdb;
+  --color-text-muted: #98a9c0;
 
   /* Accent (Indigo) */
-  --color-accent-primary: #6366f1;
-  --color-accent-hover: #818cf8;
+  --color-accent-primary: #5546dc;
+  --color-accent-hover: #6253ea;
   --color-accent-subtle: rgba(99, 102, 241, 0.15);
 
   /* Semantic Colors */
   --color-success: #22c55e;
   --color-warning: #f59e0b;
-  --color-error: #ef4444;
+  --color-error: #fb7185;
   --color-info: #3b82f6;
 
   /* --- Typography --- */
@@ -254,4 +254,44 @@ body {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+
+:root { color-scheme: dark; }
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #8985ff, #5141d8);
+  box-shadow: inset 0 1px 1px #ffffff52, 0 4px 16px #4338ca30;
+}
+
+:where(button, a, input, select, textarea, summary):focus-visible {
+  outline: 2px solid #a5b4fc !important;
+  outline-offset: 2px;
+}
+
+.btn-primary, .btn-secondary {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  font-size: 14px;
+}
+
+:is(.btn-primary, .btn-secondary):disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+@media (max-width: 639px) {
+  .card { padding: 16px; }
+  .btn-primary, .btn-secondary { padding-inline: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }

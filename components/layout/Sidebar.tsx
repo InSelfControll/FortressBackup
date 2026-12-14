@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, User } from '../../types';
-import { Layout, LayoutDashboard, Server, HardDrive, Settings, LogOut, ShieldCheck } from 'lucide-react';
+import { Archive, LayoutDashboard, Server, HardDrive, Settings, LogOut, ShieldCheck, Monitor } from 'lucide-react';
 
 interface SidebarProps {
     currentView: View;
@@ -10,70 +10,49 @@ interface SidebarProps {
     className?: string;
 }
 
+const navigation = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
+    { id: 'jobs', label: 'Backup Jobs', icon: Archive },
+    { id: 'systems', label: 'Systems', icon: Server, group: 'Infrastructure' },
+    { id: 'managed-clients', label: 'Managed Clients', icon: Monitor },
+    { id: 'locations', label: 'Storage Locations', icon: HardDrive },
+    { id: 'settings', label: 'Settings', icon: Settings, group: 'Administration' },
+] as const;
+
 export const Sidebar: React.FC<SidebarProps> = ({ currentView, setCurrentView, currentUser, onLogout, className = '' }) => {
     if (!currentUser) return null;
+    const initials = currentUser.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
 
     return (
-        <aside className={`w-64 h-full shrink-0 flex flex-col ${className}`} style={{ backgroundColor: 'var(--color-bg-secondary)', borderRight: '1px solid var(--color-border-subtle)' }}>
-            {/* Logo */}
-            <div className="p-5 shrink-0 flex items-center gap-3" style={{ borderBottom: '1px solid var(--color-border-subtle)' }}>
-                <div className="p-2 rounded-lg" style={{ backgroundColor: 'var(--color-accent-primary)' }}>
-                    <ShieldCheck size={22} className="text-white" />
-                </div>
+        <aside className={`w-60 h-full shrink-0 flex flex-col border-r border-slate-800 bg-[#0e1524] ${className}`}>
+            <div className="flex items-center gap-3 px-5 h-[76px] shrink-0">
+                <div className="brand-mark"><ShieldCheck size={24} /></div>
                 <div>
-                    <span className="font-bold text-lg" style={{ color: 'var(--color-text-primary)' }}>Fortress</span>
-                    <span className="block text-xs" style={{ color: 'var(--color-text-muted)' }}>Backup Manager</span>
+                    <span className="block text-xl font-bold leading-6 tracking-tight">Fortress</span>
+                    <span className="block text-xs text-slate-400">Backup Manager</span>
                 </div>
             </div>
-
-            {/* Navigation */}
-            <nav aria-label="Main navigation" className="flex-1 min-h-0 overflow-y-auto p-4 space-y-1">
-                {[
-                    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-                    ...(currentUser.role === 'admin' ? [{ id: 'jobs', label: 'Backup Jobs', icon: Layout },
-                    { id: 'systems', label: 'Systems', icon: Server },
-                    ...(currentUser.role === 'admin' ? [{ id: 'managed-clients', label: 'Managed Clients', icon: Server }] : []),
-                    { id: 'locations', label: 'Storage Locations', icon: HardDrive }] : []),
-                    ...(currentUser.role === 'admin' ? [{ id: 'settings', label: 'Settings', icon: Settings }] : []),
-                ].map((item) => {
-                    const Icon = item.icon;
+            <nav aria-label="Main navigation" className="flex-1 min-h-0 overflow-y-auto px-3 pb-4">
+                {navigation.map(item => {
+                    if (item.id !== 'dashboard' && currentUser.role !== 'admin') return null;
                     const active = currentView === item.id;
-                    return (
-                        <button
-                            key={item.id}
-                            onClick={() => setCurrentView(item.id as View)}
-                            aria-current={active ? 'page' : undefined}
-                            className={`flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-sm transition-colors`}
-                            style={{
-                                backgroundColor: active ? 'var(--color-accent-subtle)' : 'transparent',
-                                color: active ? 'var(--color-accent-primary)' : 'var(--color-text-secondary)',
-                                fontWeight: active ? 600 : 400,
-                            }}
-                        >
-                            <Icon size={18} />
-                            <span>{item.label}</span>
+                    return <React.Fragment key={item.id}>
+                        {'group' in item && <p className="px-3 mt-7 mb-2 text-[11px] font-semibold uppercase tracking-[.13em] text-slate-400">{item.group}</p>}
+                        <button onClick={() => setCurrentView(item.id)} aria-current={active ? 'page' : undefined}
+                            className={`flex items-center gap-3 w-full my-1 px-3 h-11 rounded-lg text-sm text-left font-medium transition-colors ${active ? 'bg-indigo-500/20 text-indigo-200 ring-1 ring-inset ring-indigo-400/20' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`}>
+                            <item.icon size={18} className={active ? 'text-indigo-300' : 'text-slate-400'} />
+                            {item.label}
                         </button>
-                    );
+                    </React.Fragment>;
                 })}
             </nav>
-
-            {/* User Profile */}
-            <div className="p-4 shrink-0" style={{ borderTop: '1px solid var(--color-border-subtle)' }}>
-                <div className="flex items-center gap-3 mb-3">
-                    <img src={currentUser.avatar} alt="User" className="w-9 h-9 rounded-full" style={{ border: '2px solid var(--color-border-default)' }} />
-                    <div className="flex-1 overflow-hidden">
-                        <p className="text-sm font-semibold truncate" style={{ color: 'var(--color-text-primary)' }}>{currentUser.name}</p>
-                        <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>{currentUser.role}</p>
-                    </div>
+            <div className="flex items-center gap-3 shrink-0 px-4 py-4 border-t border-slate-800">
+                <span aria-hidden className="grid place-items-center rounded-full h-9 w-9 bg-indigo-400/20 text-sm text-indigo-200 font-semibold">{initials}</span>
+                <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium truncate" title={currentUser.name}>{currentUser.name}</p>
+                    <p className="text-xs text-slate-400 capitalize">{currentUser.role}</p>
                 </div>
-                <button
-                    onClick={onLogout}
-                    className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-medium transition-colors"
-                    style={{ backgroundColor: 'var(--color-bg-tertiary)', color: 'var(--color-text-secondary)', border: '1px solid var(--color-border-default)' }}
-                >
-                    <LogOut size={14} />
-                    Sign Out
-                </button>
+                <button onClick={onLogout} aria-label="Sign Out" title="Sign Out" className="p-3 -mr-2 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"><LogOut size={18} /></button>
             </div>
         </aside>
     );

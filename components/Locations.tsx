@@ -53,15 +53,16 @@ export const Locations: React.FC<LocationsProps> = ({ searchQuery = '' }) => {
     } finally { setTestingConnection(null); }
   };
 
+  const matches = locations.filter(location => `${location.name} ${location.path}`.toLowerCase().includes(searchQuery.trim().toLowerCase()));
   return (
     <div className="space-y-8">
       <QueryStatus pending={locationsQuery.isPending} error={locationsQuery.error} retry={() => void locationsQuery.refetch()} />
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-black text-white tracking-tight">Storage Registry</h2>
-          <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest mt-1">Backup Destination Endpoints</p>
+          <h2 className="text-2xl font-semibold tracking-tight">Backup destinations</h2>
+          <p className="mt-1 text-sm text-slate-400">Manage storage and test connections before running a backup.</p>
         </div>
-        <button onClick={openCreateModal} className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3 rounded-xl font-black text-sm shadow-lg shadow-indigo-500/20 transition-all active:scale-95">
+        <button onClick={openCreateModal} className="btn-primary">
           <Plus size={18} /> Add Location
         </button>
       </div>
@@ -71,10 +72,13 @@ export const Locations: React.FC<LocationsProps> = ({ searchQuery = '' }) => {
           <div className="col-span-full py-16 text-center border-2 border-dashed border-slate-800 rounded-[2rem] bg-slate-800/20">
             <HardDrive size={48} className="mx-auto text-slate-700 mb-4" />
             <h3 className="text-lg font-bold text-slate-400">No Storage Locations</h3>
-            <p className="text-slate-500 text-sm mt-2 max-w-md mx-auto">Add your first backup destination to start protecting your data.</p>
+            <p className="text-slate-400 text-sm mt-2 max-w-md mx-auto">Add your first backup destination to start protecting your data.</p>
           </div>
         )}
-        {locations.filter(location => `${location.name} ${location.path}`.toLowerCase().includes(searchQuery.toLowerCase())).map((loc) => (
+        {!!locations.length && !matches.length && (
+          <p role="status" className="card text-sm text-slate-300 col-span-full">No storage locations match your search. Try another name or clear the search.</p>
+        )}
+        {matches.map((loc) => (
           <LocationCard
             key={loc.id}
             location={loc}

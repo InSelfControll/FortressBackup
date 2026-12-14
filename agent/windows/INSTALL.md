@@ -6,6 +6,11 @@ then double-click it and approve the administrator prompt. The single installer
 includes Fortress Backup, its agent, and Restic. No ZIP extraction, Go, or
 separate Restic download is needed.
 
+For a development build, open the **Windows backup agent** run in GitHub Actions.
+Download **fortress-installer-windows-x64** from Artifacts, extract the ZIP, and
+run **FortressBackup-Setup-v0.1.0-dev.exe**. The separate **fortress-agent-windows-amd64**
+artifact contains only the application and agent binaries with their checksums.
+
 The installer adds the app to `C:\Program Files\FortressBackup`, the Start menu,
 and Windows **Installed apps**. You can open configuration after Finish or skip
 it and configure later. Installing the app does not enroll a client or start an
@@ -26,11 +31,14 @@ repository is assigned automatically during enrollment. Existing enrollments
 remain valid.
 
 The repository URL, encryption password, SSH identity, and pinned host key are
-retrieved automatically. Use **Add folder...** and **Remove** to select folders,
+retrieved automatically. Use **Add folder** and **Remove** to select folders,
 then click **Save and connect**. The app enables Windows OpenSSH if needed,
 installs protected credentials, and checks storage and controller access as
 SYSTEM before starting the background agent. Errors and progress stay visible.
-Closing the app before saving leaves your current backup configuration unchanged.
+Use **Undo folder changes** to return to the saved list. **Backup now** becomes
+available after you save or undo folder edits. If you edit connection details,
+reconnect and save before starting a backup. Closing the app before saving
+leaves your current backup configuration unchanged.
 
 Reopen Fortress Backup to edit folders later. It automatically validates the saved connection, updates an older background runtime with the installed release using the existing protected setup/rollback checks, and loads the
 masked enrollment token, and selected folders. Saving folder changes preserves
@@ -54,7 +62,9 @@ The dashboard and Windows app display measured Restic progress for the current o
 
 ## Snapshots and backup
 
-Click **Backup now** to save a new snapshot. Click **Snapshots** to automatically load saved backups, or **Refresh snapshots** to refresh the list. A snapshot is a saved backup version.
+Click **Backup now** to save a new snapshot. **Snapshots** loads saved backups
+on the first visit and keeps the current folder and checkmarks when you switch
+screens. **Refresh snapshots** clears the selection and reloads the list.
 
 ## Browse and restore saved backups
 
@@ -62,10 +72,11 @@ A backup creates a Restic **snapshot**, a saved version of the selected files.
 Listing snapshots does not create another backup. Windows VSS snapshots are
 separate temporary source copies used to read files consistently during backup.
 
-In the installed app, choose **Backups / Restore**, then **Load saved backups**.
-This opens inside the existing window and uses the saved controller credentials.
-Select **Include backups from old / other devices** to recover a previous device from this same repository, even if its enrollment was removed. The replacement device must have this repository assigned and configured. Choose a saved backup, select a folder and click **Open folder** to browse, and check individual files
-or folders. Use **Restore selected** or **Restore entire backup**. A checked folder
+Open **Snapshots** to load saved versions using the saved controller credentials.
+Leave **Include other devices** checked to recover from a previous device in this same repository, even if its enrollment was removed. Click **Refresh snapshots** after changing this option. The replacement device must have this repository assigned and configured. Choose a saved backup, select a folder and click **Open folder** to browse, and check individual files
+or folders. Press **Enter** to open the highlighted folder and **Backspace** to
+go up one level. Use **Restore selected** for the checked items. **Restore entire
+backup** asks for confirmation and includes unchecked items. A checked folder
 includes its contents; up to 100 selections are allowed per restore. Selections
 remain checked when you navigate between folders. **Clear selection** resets them.
 
