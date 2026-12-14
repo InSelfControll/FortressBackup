@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([ValidatePattern('^v\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$')][string]$Version='v0.1.0-dev')
+param([ValidatePattern('^v\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$')][string]$Version='v0.1.1-dev')
 $ErrorActionPreference='Stop'
 $resourceCompiler=Get-ChildItem -Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin\*\x64\rc.exe') | Sort-Object FullName -Descending | Select-Object -First 1
 $converter=(Get-Command windres.exe -ErrorAction SilentlyContinue).Source
